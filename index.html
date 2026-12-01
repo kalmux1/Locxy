@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=5.0"
+    />
+    <title>Locxy</title>
+    <meta
+      name="description"
+      content="Locxy — a zero-knowledge password manager. Your vault is encrypted on your device; the keys never leave it."
+    />
+    <meta name="application-name" content="Locxy" />
+    <meta name="apple-mobile-web-app-title" content="Locxy" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="theme-color" content="#080b12" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f6f7fb" media="(prefers-color-scheme: light)" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="referrer" content="no-referrer" />
+
+    <link rel="icon" type="image/png" href="/icons/locxy-logo.png" />
+    <link rel="shortcut icon" type="image/png" href="/icons/locxy-logo.png" />
+    <link rel="apple-touch-icon" href="/icons/locxy-logo.png" />
+
+    <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin />
+    <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin />
+    <link rel="dns-prefetch" href="https://www.gstatic.com" />
+
+    <!-- Paint the correct shell colour before CSS/JS arrive (no white flash). -->
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: #080b12;
+      }
+      html:not(.dark),
+      html:not(.dark) body {
+        background: #f6f7fb;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <noscript>
+      Locxy performs all encryption locally and therefore requires JavaScript to be enabled.
+    </noscript>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

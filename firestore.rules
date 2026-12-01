@@ -1,0 +1,177 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    /* ---------------- helpers ---------------- */
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isSelf(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    function nowMs() {
+      return request.time.toMillis();
+    }
+
+    function isNum(v) {
+      return v is int || v is float;
+    }
+
+    function isB64(v, maxLen) {
+      return v is string
+        && v.size() > 0
+        && v.size() <= maxLen
+        && v.matches('^[A-Za-z0-9+/=]+$');
+    }
+
+    function isHex(v, exactLen) {
+      return v is string
+        && v.size() == exactLen
+        && v.matches('^[0-9a-f]+$');
+    }
+
+    function validKdf(k) {
+      return k is map
+        && k.keys().hasOnly(['algo', 'm', 't', 'p', 'dkLen', 'version'])
+        && k.keys().hasAll(['algo', 'm', 't', 'p', 'dkLen', 'version'])
+        && k.algo == 'argon2id'
+        && k.version == 1
+        && isNum(k.m) && k.m >= 8192 && k.m <= 1048576
+        && isNum(k.t) && k.t >= 1 && k.t <= 10
+        && isNum(k.p) && k.p >= 1 && k.p <= 4
+        && isNum(k.dkLen) && k.dkLen == 32;
+    }
+
+    /* ---------------- pre-auth credential lookup ---------------- *
+     * Contains ONLY { salt, kdf, uid, createdAt, updatedAt }.
+     * The salt is meant to be public (RFC 2898). The uid is Firebase's
+     * random opaque identifier, not PII. Knowing that an email hash has
+     * an entry reveals exactly what Firebase Auth's own "user-not-found"
+     * error already reveals — nothing more.                                */
+    match /credentials/{emailHash} {
+      function validCredential() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['salt', 'kdf', 'uid', 'createdAt', 'updatedAt'])
+          && d.keys().hasAll(['salt', 'kdf', 'uid', 'createdAt', 'updatedAt'])
+          && isHex(emailHash, 64)
+          && isB64(d.salt, 128)
+          && validKdf(d.kdf)
+          && d.uid is string && d.uid.size() > 0 && d.uid.size() <= 128
+          && d.uid == request.auth.uid
+          && isNum(d.createdAt)
+          && isNum(d.updatedAt);
+      }
+
+      allow get: if true;
+      allow list: if false;
+      allow create: if signedIn() && validCredential();
+      allow update: if signedIn()
+        && resource.data.uid == request.auth.uid
+        && validCredential();
+      allow delete: if signedIn() && resource.data.uid == request.auth.uid;
+    }
+
+    /* ---------------- user profile (public keys only) ---------------- */
+    match /users/{uid} {
+      function validProfile() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['salt', 'kdf', 'wrappedVaultKey', 'vaultKeyIv', 'createdAt', 'updatedAt'])
+          && d.keys().hasAll(['salt', 'kdf', 'wrappedVaultKey', 'vaultKeyIv', 'createdAt', 'updatedAt'])
+          && isB64(d.salt, 128)
+          && validKdf(d.kdf)
+          && isB64(d.wrappedVaultKey, 512)
+          && isB64(d.vaultKeyIv, 64)
+          && isNum(d.createdAt)
+          && isNum(d.updatedAt);
+      }
+
+      allow get: if isSelf(uid);
+      allow list: if false;
+      allow create: if isSelf(uid) && validProfile();
+      allow update: if isSelf(uid) && validProfile();
+      allow delete: if false;
+    }
+
+    /* ---------------- vault items (ciphertext only) ---------------- */
+    match /users/{uid}/items/{itemId} {
+      function validItem() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['id', 'ciphertext', 'iv', 'type', 'folderId', 'favorite', 'deletedAt', 'createdAt', 'updatedAt'])
+          && d.keys().hasAll(['id', 'ciphertext', 'iv', 'type', 'folderId', 'favorite', 'deletedAt', 'createdAt', 'updatedAt'])
+          && d.id == itemId
+          && isB64(d.ciphertext, 200000)
+          && isB64(d.iv, 64)
+          && d.type in ['login', 'card', 'identity', 'note', 'sshKey']
+          && (d.folderId == null || (d.folderId is string && d.folderId.size() <= 64))
+          && d.favorite is bool
+          && (d.deletedAt == null || isNum(d.deletedAt))
+          && isNum(d.createdAt)
+          && isNum(d.updatedAt);
+      }
+
+      allow read: if isSelf(uid);
+      allow create, update: if isSelf(uid) && validItem();
+      allow delete: if isSelf(uid);
+    }
+
+    /* ---------------- folders (name is encrypted too) ---------------- */
+    match /users/{uid}/folders/{folderId} {
+      function validFolder() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['id', 'ciphertext', 'iv', 'createdAt', 'updatedAt'])
+          && d.keys().hasAll(['id', 'ciphertext', 'iv', 'createdAt', 'updatedAt'])
+          && d.id == folderId
+          && isB64(d.ciphertext, 4096)
+          && isB64(d.iv, 64)
+          && isNum(d.createdAt)
+          && isNum(d.updatedAt);
+      }
+
+      allow read: if isSelf(uid);
+      allow create, update: if isSelf(uid) && validFolder();
+      allow delete: if isSelf(uid);
+    }
+
+    /* ---------------- encrypted Send ---------------- *
+     * Decryption material lives only in the URL #fragment, so Firestore
+     * never sees it. Reads are public-by-id but budget-bounded.          */
+    match /sends/{sendId} {
+      function validSend() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['id', 'ciphertext', 'iv', 'hasPassword', 'expiresAt', 'maxViews', 'views', 'createdAt', 'creatorUid'])
+          && d.keys().hasAll(['id', 'ciphertext', 'iv', 'hasPassword', 'expiresAt', 'maxViews', 'views', 'createdAt', 'creatorUid'])
+          && d.id == sendId
+          && isB64(d.ciphertext, 200000)
+          && isB64(d.iv, 64)
+          && d.hasPassword is bool
+          && isNum(d.expiresAt) && d.expiresAt > nowMs()
+          && isNum(d.maxViews) && d.maxViews >= 1 && d.maxViews <= 100
+          && isNum(d.views) && d.views == 0
+          && isNum(d.createdAt)
+          && d.creatorUid == request.auth.uid;
+      }
+
+      allow get: if resource.data.expiresAt > nowMs()
+        && resource.data.views < resource.data.maxViews;
+
+      allow list: if false;
+
+      allow create: if signedIn() && validSend();
+
+      allow update: if resource.data.expiresAt > nowMs()
+        && resource.data.views < resource.data.maxViews
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['views'])
+        && request.resource.data.views == resource.data.views + 1;
+
+      allow delete: if signedIn() && resource.data.creatorUid == request.auth.uid;
+    }
+
+    /* Everything else is denied by default. */
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

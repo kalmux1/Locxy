@@ -1,0 +1,325 @@
+@import "tailwindcss";
+
+/* Class-based dark mode (default) + system fallback via <html class="dark"> */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ------------------------------------------------------------------ *
+ * Static design tokens (palette, typography, motion)
+ * ------------------------------------------------------------------ */
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
+    monospace;
+
+  --color-iris-50: #f2f0ff;
+  --color-iris-100: #e6e1ff;
+  --color-iris-200: #cec4ff;
+  --color-iris-300: #ab9bff;
+  --color-iris-400: #8b7bff;
+  --color-iris-500: #6d5efc;
+  --color-iris-600: #5a45e8;
+  --color-iris-700: #4a37c4;
+  --color-iris-800: #3b2e9c;
+  --color-iris-900: #312a7a;
+
+  --color-aqua-300: #67e8f9;
+  --color-aqua-400: #22d3ee;
+  --color-aqua-500: #06b6d4;
+
+  --radius-4xl: 2rem;
+
+  --shadow-glow: 0 0 0 1px color-mix(in oklab, #6d5efc 42%, transparent),
+    0 18px 44px -18px color-mix(in oklab, #6d5efc 80%, transparent);
+  --shadow-panel: 0 1px 0 0 rgb(255 255 255 / 0.05) inset, 0 24px 60px -30px rgb(0 0 0 / 0.85);
+
+  --animate-fade-in: locxy-fade-in 180ms ease-out both;
+  --animate-rise: locxy-rise 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-pop: locxy-pop 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  --animate-float: locxy-float 5s ease-in-out infinite;
+  --animate-toast-in: locxy-toast-in 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  --animate-shimmer: locxy-shimmer 1.6s linear infinite;
+}
+
+/* ------------------------------------------------------------------ *
+ * Semantic tokens — swapped at runtime by the theme switcher
+ * ------------------------------------------------------------------ */
+:root {
+  --lc-canvas: #f4f6fb;
+  --lc-surface: #ffffff;
+  --lc-elevated: #eef1f8;
+  --lc-raised: #e4e8f3;
+  --lc-line: #d7dceb;
+  --lc-ink: #0f1420;
+  --lc-muted: #5b6479;
+  --lc-brand: #5a45e8;
+  --lc-brand-ink: #ffffff;
+  --lc-danger: #dc2626;
+  --lc-success: #059669;
+  --lc-warning: #d97706;
+  color-scheme: light;
+}
+
+.dark {
+  --lc-canvas: #070a11;
+  --lc-surface: #0d121f;
+  --lc-elevated: #131a2b;
+  --lc-raised: #1a2338;
+  --lc-line: #222c42;
+  --lc-ink: #edf1fa;
+  --lc-muted: #8a95ae;
+  --lc-brand: #8b7bff;
+  --lc-brand-ink: #090d16;
+  --lc-danger: #f87171;
+  --lc-success: #34d399;
+  --lc-warning: #fbbf24;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-canvas: var(--lc-canvas);
+  --color-surface: var(--lc-surface);
+  --color-elevated: var(--lc-elevated);
+  --color-raised: var(--lc-raised);
+  --color-line: var(--lc-line);
+  --color-ink: var(--lc-ink);
+  --color-muted: var(--lc-muted);
+  --color-brand: var(--lc-brand);
+  --color-brand-ink: var(--lc-brand-ink);
+  --color-danger: var(--lc-danger);
+  --color-success: var(--lc-success);
+  --color-warning: var(--lc-warning);
+}
+
+/* ------------------------------------------------------------------ *
+ * Base
+ * ------------------------------------------------------------------ */
+@layer base {
+  *,
+  *::before,
+  *::after {
+    border-color: var(--lc-line);
+  }
+
+  html {
+    height: 100%;
+    -webkit-text-size-adjust: 100%;
+    scrollbar-gutter: stable;
+  }
+
+  html,
+  body,
+  #root {
+    min-height: 100%;
+  }
+
+  body {
+    margin: 0;
+    background-color: var(--lc-canvas);
+    color: var(--lc-ink);
+    font-family: var(--font-sans);
+    font-feature-settings: "cv02", "cv03", "cv04", "ss01";
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    overscroll-behavior-y: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  #root {
+    isolation: isolate;
+    min-height: 100dvh;
+  }
+
+  ::selection {
+    background: color-mix(in oklab, var(--lc-brand) 38%, transparent);
+    color: var(--lc-ink);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--lc-brand);
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+
+  input,
+  select,
+  textarea {
+    font: inherit;
+    font-size: 16px;
+  }
+
+  @media (min-width: 768px) {
+    input,
+    select,
+    textarea {
+      font-size: 0.875rem;
+    }
+  }
+
+  button {
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+  }
+
+  a {
+    color: var(--lc-brand);
+    text-decoration: none;
+  }
+
+  hr {
+    border-color: var(--lc-line);
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * Keyframes
+ * ------------------------------------------------------------------ */
+@keyframes locxy-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes locxy-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes locxy-pop {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes locxy-float {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes locxy-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes locxy-shrink {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes locxy-shimmer {
+  from {
+    background-position: -200% 0;
+  }
+  to {
+    background-position: 200% 0;
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * Custom utilities
+ * ------------------------------------------------------------------ */
+@utility pb-safe {
+  padding-bottom: max(env(safe-area-inset-bottom), 0px);
+}
+
+@utility pt-safe {
+  padding-top: max(env(safe-area-inset-top), 0px);
+}
+
+@utility px-safe {
+  padding-left: max(env(safe-area-inset-left), 0px);
+  padding-right: max(env(safe-area-inset-right), 0px);
+}
+
+@utility tap {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+@utility glass {
+  background: color-mix(in oklab, var(--lc-surface) 80%, transparent);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+}
+
+@utility bg-vault-grid {
+  background-image:
+    radial-gradient(circle at 50% 0%, color-mix(in oklab, var(--lc-brand) 10%, transparent), transparent 55%),
+    radial-gradient(color-mix(in oklab, var(--lc-line) 75%, transparent) 1px, transparent 1px);
+  background-size: 100% 100%, 24px 24px;
+}
+
+@utility card-surface {
+  background: var(--lc-surface);
+  box-shadow:
+    0 1px 0 0 rgb(255 255 255 / 0.04) inset,
+    0 10px 30px -18px rgb(0 0 0 / 0.55);
+}
+
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@utility scrollbar-thin {
+  scrollbar-width: thin;
+  scrollbar-color: var(--lc-line) transparent;
+  &::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  &::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  &::-webkit-scrollbar-thumb {
+    background-color: var(--lc-line);
+    border-radius: 9999px;
+  }
+  &::-webkit-scrollbar-thumb:hover {
+    background-color: color-mix(in oklab, var(--lc-line) 70%, var(--lc-muted));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
