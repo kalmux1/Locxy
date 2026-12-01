@@ -4,7 +4,7 @@
   "short_name": "Locxy",
   "version": "0.1.0",
   "description": "Autofill credentials and generate strong passwords from your Locxy zero-knowledge vault.",
-  "permissions": ["activeTab", "scripting", "storage"],
+  "permissions": ["activeTab", "alarms", "scripting", "storage"],
   "action": {
     "default_popup": "popup.html",
     "default_title": "Locxy Vault",
