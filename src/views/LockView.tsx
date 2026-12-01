@@ -3,6 +3,7 @@ import { useState, type FormEvent } from 'react';
 
 import { useVaultStore } from '@/store/useVaultStore';
 import { signOut, unlock } from '@/services/authService';
+import { Footer } from '@/components/layout/Footer';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Logo } from '@/components/ui/Logo';
@@ -46,10 +47,12 @@ export function LockView() {
   };
 
   return (
-    <div className="grid min-h-dvh place-items-center bg-canvas px-4">
-      <div className="w-full max-w-sm">
+    <div className="flex min-h-dvh flex-col justify-between bg-canvas px-4 pt-safe pb-safe">
+      <div className="h-4 shrink-0" aria-hidden />
+
+      <main className="mx-auto my-auto w-full max-w-sm py-8 animate-rise">
         <div className="mb-8 text-center">
-          <Logo size="lg" className="mx-auto" />
+          <Logo size="lg" className="mx-auto animate-float" />
           <h1 className="mt-6 text-2xl font-semibold tracking-tight text-ink">
             Vault locked
           </h1>
@@ -73,7 +76,7 @@ export function LockView() {
           />
 
           {error && (
-            <div className="flex items-start gap-2 rounded-lg border border-danger/30 bg-danger/10 px-3 py-2.5 text-sm text-danger">
+            <div className="flex items-start gap-2 rounded-lg border border-danger/30 bg-danger/10 px-3 py-2.5 text-sm text-danger animate-pop">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
               <span>{error}</span>
             </div>
@@ -91,19 +94,9 @@ export function LockView() {
         >
           Sign out
         </button>
+      </main>
 
-        <p className="mt-3 text-center text-xs text-muted lg:hidden">
-            © 2026 Locxy · Created by{' '}
-            <a
-              href="https://kalmux1.github.io/Kalmux-Portfolio/"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="font-medium text-brand hover:underline"
-            >
-              Kalmux
-            </a>
-        </p>
-      </div>
+      <Footer variant="minimal" />
     </div>
   );
 }
