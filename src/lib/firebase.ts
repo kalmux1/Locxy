@@ -27,7 +27,7 @@ import {
 } from 'firebase/firestore';
 import {
   initializeAppCheck,
-  ReCaptchaV3Provider,
+  ReCaptchaEnterpriseProvider,
   type AppCheck
 } from 'firebase/app-check';
 
@@ -116,7 +116,7 @@ const recaptchaSiteKey = ENV.VITE_RECAPTCHA_SITE_KEY;
 if (recaptchaSiteKey && recaptchaSiteKey.length > 0) {
   try {
     appCheck = initializeAppCheck(app, {
-      provider: new ReCaptchaV3Provider(recaptchaSiteKey),
+      provider: new ReCaptchaEnterpriseProvider(recaptchaSiteKey),
       isTokenAutoRefreshEnabled: true
     });
   } catch {
