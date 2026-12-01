@@ -31,4 +31,4 @@ Thumbs.db
 # misc
 coverage/
 *.tsbuildinfo
-.vercel/
+.vercel/extension/dist

@@ -513,3 +513,45 @@ export function isSshKeyItem(item: DecryptedVaultItem): item is DecryptedVaultIt
 export function itemTypeOf(item: DecryptedVaultItem): ItemType {
   return item.type;
 }
+
+
+export async function createLoginFromExtension(
+  userId: string,
+  vaultKey: CryptoKey,
+  input: { name: string; url: string; username: string; password: string }
+): Promise<string> {
+  const id = crypto.randomUUID();
+  const now = Date.now();
+  const cleanUrl = input.url.trim();
+
+  const payload: VaultItemPayload = {
+    type: 'login',
+    name: input.name.trim() || cleanUrl || 'Untitled Login',
+    notes: '',
+    customFields: [],
+    reprompt: 0,
+    login: {
+      username: input.username.trim(),
+      password: input.password,
+      uris: cleanUrl ? [{ uri: cleanUrl, match: 'domain' }] : [],
+      totp: '',
+      passwordRevisionDate: now
+    }
+  };
+
+  const encrypted = await cryptoEngine.encryptItem(vaultKey, payload);
+
+  await setDoc(doc(db, 'users', userId, 'items', id), {
+    id,
+    type: 'login',
+    folderId: null,
+    favorite: false,
+    ciphertext: encrypted.ciphertext,
+    iv: encrypted.iv,
+    createdAt: now,
+    updatedAt: now,
+    deletedAt: null
+  });
+
+  return id;
+}

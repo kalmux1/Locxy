@@ -1,86 +1,12 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Locxy</title>
-    <link rel="stylesheet" href="popup.css" />
   </head>
-  <body>
-    <div class="app">
-      <header class="topbar">
-        <div class="brand">
-          <img src="icons/locxy-logo.png" alt="Locxy" class="logo" />
-          <span>Locxy</span>
-        </div>
-        <div class="topbar-actions">
-          <button id="open-web-btn" type="button" class="icon-btn" title="Open Locxy Web Vault">
-            Web ↗
-          </button>
-          <button id="lock-btn" type="button" class="icon-btn hidden" title="Lock Session">
-            Lock
-          </button>
-        </div>
-      </header>
-
-      <nav class="tabs">
-        <button type="button" class="tab active" data-tab="vault">Vault</button>
-        <button type="button" class="tab" data-tab="generator">Generator</button>
-      </nav>
-
-      <!-- VAULT TAB -->
-      <main id="tab-vault" class="panel">
-        <div id="locked-view" class="card">
-          <h2>Session Locked</h2>
-          <p class="muted">
-            Import an encrypted backup or portable JSON snapshot into RAM session storage, or open your Locxy Web Vault.
-          </p>
-          <label class="file-btn">
-            Load Vault Snapshot (.json)
-            <input id="snapshot-input" type="file" accept=".json,application/json" hidden />
-          </label>
-          <div class="divider">or configure Web Vault URL</div>
-          <div class="row">
-            <input id="web-url-input" type="url" placeholder="https://locxy.vercel.app" />
-            <button id="save-url-btn" type="button" class="btn-secondary">Save</button>
-          </div>
-        </div>
-
-        <div id="unlocked-view" class="hidden">
-          <input
-            id="search-input"
-            type="search"
-            placeholder="Search logins…"
-            class="search-input"
-          />
-          <div id="match-banner" class="section-label">Matching this site</div>
-          <ul id="items-list" class="items-list"></ul>
-        </div>
-      </main>
-
-      <!-- GENERATOR TAB -->
-      <main id="tab-generator" class="panel hidden">
-        <div class="card">
-          <div class="gen-output-row">
-            <code id="gen-output" class="gen-output"></code>
-            <button id="gen-refresh" type="button" class="btn-secondary">↻</button>
-            <button id="gen-copy" type="button" class="btn-primary">Copy</button>
-          </div>
-          <label class="slider-row">
-            <span>Length: <strong id="gen-len-val">20</strong></span>
-            <input id="gen-len" type="range" min="10" max="48" value="20" />
-          </label>
-          <div class="checks">
-            <label><input id="gen-upper" type="checkbox" checked /> A–Z</label>
-            <label><input id="gen-lower" type="checkbox" checked /> a–z</label>
-            <label><input id="gen-num" type="checkbox" checked /> 0–9</label>
-            <label><input id="gen-sym" type="checkbox" checked /> !@#$</label>
-          </div>
-        </div>
-      </main>
-
-      <div id="toast" class="toast hidden"></div>
-    </div>
-    <script src="popup.js" type="module"></script>
+  <body class="bg-canvas text-ink">
+    <div id="root"></div>
+    <script type="module" src="/src/extension/popup.tsx"></script>
   </body>
 </html>

@@ -1,20 +1,14 @@
-/**
- * Locxy MV3 Background Service Worker
- *
- * Security invariants:
- *   - Decrypted vault items are kept strictly in `chrome.storage.session`
- *     (in-memory session storage that automatically clears on browser exit)
- *     and never written to `chrome.storage.local`.
- *   - Autofill only injects into the active tab when explicitly triggered by
- *     the user clicking an item in the popup (never automatically on page load).
- */
-
-const AUTO_LOCK_ALARM = 'locxy-session-autolock';
-const AUTO_LOCK_MINUTES = 15;
+const AUTO_LOCK_ALARM = 'locxy_ext_autolock';
 
 chrome.runtime.onInstalled.addListener(() => {
   chrome.storage.session.setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' });
 });
+
+function scheduleAutoLock(minutes = 15) {
+  chrome.alarms.clear(AUTO_LOCK_ALARM, () => {
+    chrome.alarms.create(AUTO_LOCK_ALARM, { delayInMinutes: minutes });
+  });
+}
 
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === AUTO_LOCK_ALARM) {
@@ -22,66 +16,39 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   }
 });
 
-function resetAutoLockAlarm() {
-  chrome.alarms.clear(AUTO_LOCK_ALARM, () => {
-    chrome.alarms.create(AUTO_LOCK_ALARM, { delayInMinutes: AUTO_LOCK_MINUTES });
-  });
-}
-
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-  if (!message || typeof message.type !== 'string') return false;
-
-  if (message.type === 'LOCXY_TOUCH_SESSION') {
-    resetAutoLockAlarm();
+chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
+  if (request.action === 'resetAutoLock') {
+    scheduleAutoLock(15);
     sendResponse({ ok: true });
-    return false;
+    return;
   }
 
-  if (message.type === 'LOCXY_LOCK_SESSION') {
-    chrome.alarms.clear(AUTO_LOCK_ALARM);
-    chrome.storage.session.clear(() => sendResponse({ ok: true }));
-    return true;
-  }
-
-  if (message.type === 'LOCXY_AUTOFILL_ACTIVE_TAB') {
-    resetAutoLockAlarm();
-    chrome.tabs.query({ active: true, currentWindow: true }, async (tabs) => {
-      const tab = tabs[0];
-      if (!tab?.id || !tab.url || !/^https?:\/\//i.test(tab.url)) {
-        sendResponse({ ok: false, error: 'Autofill is only available on http/https pages' });
+  if (request.action === 'triggerAutofill') {
+    chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+      const tabId = tabs[0]?.id;
+      if (!tabId) {
+        sendResponse({ success: false });
         return;
       }
-
-      try {
-        await chrome.scripting.executeScript({
-          target: { tabId: tab.id },
-          files: ['content.js']
-        });
-
-        chrome.tabs.sendMessage(
-          tab.id,
-          {
-            type: 'LOCXY_FILL_CREDENTIALS',
-            username: String(message.username ?? ''),
-            password: String(message.password ?? '')
-          },
-          (res) => {
-            if (chrome.runtime.lastError) {
-              sendResponse({ ok: false, error: chrome.runtime.lastError.message });
-            } else {
-              sendResponse(res ?? { ok: true });
-            }
+      chrome.scripting.executeScript(
+        { target: { tabId }, files: ['content.js'] },
+        () => {
+          if (chrome.runtime.lastError) {
+            sendResponse({ success: false });
+            return;
           }
-        );
-      } catch (err) {
-        sendResponse({
-          ok: false,
-          error: err instanceof Error ? err.message : 'Could not inject autofill script'
-        });
-      }
+          chrome.tabs.sendMessage(
+            tabId,
+            {
+              action: 'autofill',
+              username: request.username,
+              password: request.password
+            },
+            (res) => sendResponse(res || { success: false })
+          );
+        }
+      );
     });
     return true;
   }
-
-  return false;
 });

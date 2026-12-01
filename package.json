@@ -5,14 +5,17 @@
   "type": "module",
   "description": "Locxy — a zero-knowledge, client-side-encrypted password manager.",
   "license": "MIT",
-  "engines": { "node": ">=20.11.0" },
+  "engines": {
+    "node": ">=20.11.0"
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --port 4173",
     "typecheck": "tsc --noEmit",
     "emulators": "firebase emulators:start",
-    "deploy:rules": "firebase deploy --only firestore:rules,firestore:indexes"
+    "deploy:rules": "firebase deploy --only firestore:rules,firestore:indexes",
+    "build:extension": "vite build --config vite.extension.config.ts"
   },
   "dependencies": {
     "@noble/hashes": "^2.0.1",

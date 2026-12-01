@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "Locxy — Zero-Knowledge Password Manager",
   "short_name": "Locxy",
-  "version": "0.1.0",
-  "description": "Autofill credentials and generate strong passwords from your Locxy zero-knowledge vault.",
+  "version": "0.2.0",
+  "description": "Auto-match logins, add credentials to your Locxy vault, and autofill securely.",
   "permissions": ["activeTab", "alarms", "scripting", "storage"],
   "action": {
     "default_popup": "popup.html",
@@ -24,6 +24,6 @@
     "type": "module"
   },
   "content_security_policy": {
-    "extension_pages": "default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none';"
+    "extension_pages": "default-src 'self'; script-src 'self'; worker-src 'self'; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com; img-src 'self' data:; style-src 'self' 'unsafe-inline';"
   }
 }
