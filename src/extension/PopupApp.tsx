@@ -11,10 +11,11 @@ import {
   ShieldCheck,
   Sparkles,
   User,
-  Wand2
+  Wand2,
+  X
 } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { collection, onSnapshot, query, where } from 'firebase/firestore';
+import { collection, onSnapshot } from 'firebase/firestore';
 
 import logoSrc from '@/assets/locxy-logo.png';
 import { cryptoEngine } from '@/crypto/engine';
@@ -33,6 +34,12 @@ const WEB_VAULT_URL = 'https://locxy.vercel.app';
 const SESSION_KEY_STORAGE = 'locxy_session_vault_jwk';
 
 type TabView = 'vault' | 'add' | 'generator';
+
+const NAV_TABS: Array<{ id: TabView; label: string; icon: typeof ShieldCheck }> = [
+  { id: 'vault', label: 'Vault', icon: ShieldCheck },
+  { id: 'add', label: 'Add Login', icon: Plus },
+  { id: 'generator', label: 'Generate', icon: Sparkles }
+];
 
 interface ActiveSiteInfo {
   fullUrl: string;
@@ -110,6 +117,7 @@ export function PopupApp() {
   const [search, setSearch] = useState('');
   const [tab, setTab] = useState<TabView>('vault');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [diceSpinKey, setDiceSpinKey] = useState(0);
   const [bannerMsg, setBannerMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(
     null
   );
@@ -140,7 +148,7 @@ export function PopupApp() {
 
   const flashBanner = (kind: 'ok' | 'err', text: string) => {
     setBannerMsg({ kind, text });
-    window.setTimeout(() => setBannerMsg(null), 3200);
+    window.setTimeout(() => setBannerMsg(null), 3000);
   };
 
   // 1. Detect current browser tab URL on popup open
@@ -244,7 +252,6 @@ export function PopupApp() {
     try {
       const targetEmail = emailInput.trim() || userEmail;
       const session = await signIn(targetEmail, passwordInput);
-      // Re-unwrap as extractable to store in RAM-only chrome.storage.session
       const extractableKey = await cryptoEngine.unwrapVaultKeyExtractable(
         {
           ciphertext: session.profile.wrappedVaultKey,
@@ -307,7 +314,7 @@ export function PopupApp() {
           flashBanner('ok', 'Credentials filled into active page.');
         } else {
           void copySecret(login.password, 'fallback', true);
-          flashBanner('ok', 'No form detected — password copied to clipboard.');
+          flashBanner('ok', 'No form found — password copied to clipboard.');
         }
       }
     );
@@ -332,7 +339,7 @@ export function PopupApp() {
       setNewUsername('');
       setNewPassword('');
       setTab('vault');
-      flashBanner('ok', 'Saved & synced to your Locxy vault.');
+      flashBanner('ok', 'Encrypted & saved to your Locxy vault.');
     } catch (err) {
       flashBanner('err', err instanceof Error ? err.message : 'Failed to save login');
     } finally {
@@ -340,10 +347,11 @@ export function PopupApp() {
     }
   };
 
-  const regenerate = () => {
+  const regenerate = (len = genLength) => {
+    setDiceSpinKey((k) => k + 1);
     setGeneratedPw(
       generatePassword({
-        length: genLength,
+        length: len,
         uppercase: genUpper,
         lowercase: genLower,
         numbers: genDigits,
@@ -382,31 +390,50 @@ export function PopupApp() {
     return { matchedItems: matched, otherItems: others };
   }, [items, search, activeSite.domain]);
 
+  const activeTabIndex = NAV_TABS.findIndex((t) => t.id === tab);
+
   if (!authReady) {
     return (
-      <div className="flex h-[520px] w-[370px] items-center justify-center bg-canvas text-muted">
-        <span className="text-xs">Initializing Locxy...</span>
+      <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-canvas text-muted">
+        <img
+          src={logoSrc}
+          alt="Locxy"
+          className="h-11 w-11 animate-pulse rounded-2xl object-cover"
+        />
+        <span className="text-xs font-medium tracking-wide">Unlocking workspace...</span>
       </div>
     );
   }
 
   return (
-    <div className="flex h-[520px] w-[370px] flex-col bg-canvas text-ink select-none">
-      {/* Top Bar */}
-      <header className="flex h-12 shrink-0 items-center justify-between border-b border-line bg-surface px-3.5">
+    <div className="relative flex h-full w-full flex-col overflow-hidden bg-canvas text-ink select-none">
+      {/* Subtle Ambient Top Glow */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute -top-20 left-1/2 h-40 w-72 -translate-x-1/2 rounded-full bg-brand/20 blur-3xl"
+      />
+
+      {/* Top Header */}
+      <header className="relative z-10 flex h-12 shrink-0 items-center justify-between border-b border-line/80 bg-surface/90 px-3.5 backdrop-blur-md">
         <div className="flex items-center gap-2.5">
-          <img
-            src={logoSrc}
-            alt="Locxy"
-            className="h-7 w-7 rounded-lg object-cover shadow-glow"
-          />
-          <div>
-            <div className="flex items-center gap-1.5">
-              <span className="text-sm font-bold tracking-tight text-ink">Locxy</span>
-              <span className="rounded bg-brand/15 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-brand">
-                ZK
-              </span>
-            </div>
+          <div className="relative">
+            <img
+              src={logoSrc}
+              alt="Locxy"
+              className="h-7 w-7 rounded-lg object-cover ring-1 ring-brand/40"
+            />
+            {vaultKey && (
+              <span
+                title="Vault unlocked in RAM"
+                className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-surface bg-success"
+              />
+            )}
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className="text-sm font-bold tracking-tight text-ink">Locxy</span>
+            <span className="rounded-md border border-brand/30 bg-brand/15 px-1.5 py-0.5 font-mono text-[9px] font-semibold tracking-wider text-brand">
+              ZK
+            </span>
           </div>
         </div>
 
@@ -415,36 +442,37 @@ export function PopupApp() {
             <button
               type="button"
               onClick={handleLock}
-              title="Lock vault"
-              className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-elevated px-2 text-[11px] font-medium text-muted transition hover:text-ink"
+              title="Lock vault immediately"
+              className="inline-flex h-7 items-center gap-1 rounded-lg border border-line bg-elevated/90 px-2.5 text-[11px] font-medium text-muted transition-all duration-150 hover:border-brand/40 hover:text-ink active:scale-95"
             >
               <Lock className="h-3 w-3" />
-              Lock
+              <span>Lock</span>
             </button>
           )}
           <button
             type="button"
             onClick={() => chrome.tabs.create({ url: WEB_VAULT_URL })}
             title="Open Locxy Web Vault"
-            className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-elevated px-2 text-[11px] font-medium text-ink transition hover:border-brand/50"
+            className="inline-flex h-7 items-center gap-1 rounded-lg border border-line bg-elevated/90 px-2.5 text-[11px] font-medium text-ink transition-all duration-150 hover:border-brand/50 hover:bg-raised active:scale-95"
           >
-            Web <ExternalLink className="h-3 w-3 text-muted" />
+            <span>Web</span>
+            <ExternalLink className="h-3 w-3 text-brand" />
           </button>
         </div>
       </header>
 
-      {/* Toast Banner */}
+      {/* Notification Banner */}
       {bannerMsg && (
         <div
           className={cn(
-            'flex items-center gap-2 border-b px-3.5 py-2 text-xs animate-fade-in',
+            'relative z-20 flex shrink-0 items-center gap-2 border-b px-3.5 py-2 text-[11px] font-medium ext-tab-panel',
             bannerMsg.kind === 'ok'
               ? 'border-success/30 bg-success/15 text-success'
               : 'border-danger/30 bg-danger/15 text-danger'
           )}
         >
           {bannerMsg.kind === 'ok' ? (
-            <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+            <ShieldCheck className="h-3.5 w-3.5 shrink-0 ext-pop-icon" />
           ) : (
             <AlertCircle className="h-3.5 w-3.5 shrink-0" />
           )}
@@ -454,19 +482,19 @@ export function PopupApp() {
 
       {/* LOCKED / SIGN-IN VIEW */}
       {!vaultKey ? (
-        <main className="flex flex-1 flex-col justify-between p-4">
-          <div className="my-auto space-y-4 animate-rise">
+        <main className="relative z-10 flex min-h-0 flex-1 flex-col justify-between p-4">
+          <div className="my-auto space-y-4 ext-tab-panel">
             <div className="text-center">
-              <div className="mx-auto mb-2.5 flex h-11 w-11 items-center justify-center rounded-2xl border border-brand/30 bg-brand/15 text-brand">
+              <div className="mx-auto mb-2.5 flex h-12 w-12 items-center justify-center rounded-2xl border border-brand/35 bg-gradient-to-br from-brand/25 to-aqua-500/10 text-brand shadow-glow">
                 <Lock className="h-5 w-5" />
               </div>
-              <h2 className="text-base font-semibold text-ink">
+              <h2 className="text-base font-semibold tracking-tight text-ink">
                 {userId ? 'Unlock Locxy Vault' : 'Sign in to Locxy'}
               </h2>
               <p className="mt-1 text-xs text-muted">
                 {userId
                   ? `Signed in as ${userEmail}`
-                  : 'Keys are derived locally and held in RAM only.'}
+                  : 'Derived locally with Argon2id · Stored in RAM only'}
               </p>
             </div>
 
@@ -482,7 +510,7 @@ export function PopupApp() {
                     value={emailInput}
                     onChange={(e) => setEmailInput(e.target.value)}
                     placeholder="you@example.com"
-                    className="h-9 w-full rounded-lg border border-line bg-elevated px-3 text-xs text-ink focus:border-brand focus:outline-none"
+                    className="h-9 w-full rounded-xl border border-line bg-elevated/90 px-3 text-xs text-ink transition focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none"
                   />
                 </div>
               )}
@@ -498,12 +526,12 @@ export function PopupApp() {
                   value={passwordInput}
                   onChange={(e) => setPasswordInput(e.target.value)}
                   placeholder="Enter your master password"
-                  className="h-9 w-full rounded-lg border border-line bg-elevated px-3 text-xs text-ink focus:border-brand focus:outline-none"
+                  className="h-9 w-full rounded-xl border border-line bg-elevated/90 px-3 text-xs text-ink transition focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none"
                 />
               </div>
 
               {authError && (
-                <div className="flex items-start gap-2 rounded-lg border border-danger/30 bg-danger/10 px-2.5 py-2 text-[11px] text-danger">
+                <div className="flex items-start gap-2 rounded-xl border border-danger/30 bg-danger/10 px-3 py-2 text-[11px] text-danger ext-tab-panel">
                   <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                   <span>{authError}</span>
                 </div>
@@ -512,7 +540,7 @@ export function PopupApp() {
               <button
                 type="submit"
                 disabled={authLoading}
-                className="h-9 w-full rounded-lg bg-brand text-xs font-semibold text-brand-ink transition hover:opacity-90 disabled:opacity-50"
+                className="h-9.5 w-full rounded-xl bg-brand text-xs font-semibold text-brand-ink shadow-glow transition-all duration-150 hover:brightness-110 active:scale-[0.98] disabled:opacity-50"
               >
                 {authLoading ? 'Deriving Argon2id keys...' : 'Unlock Vault'}
               </button>
@@ -529,8 +557,8 @@ export function PopupApp() {
             )}
           </div>
 
-          {/* Generator Shortcut while locked */}
-          <div className="rounded-xl border border-line bg-surface p-2.5">
+          {/* Quick Generator Card while locked */}
+          <div className="rounded-xl border border-line/90 bg-surface/90 p-3 backdrop-blur-sm">
             <div className="mb-1.5 flex items-center justify-between">
               <span className="text-[10px] font-semibold uppercase tracking-wider text-muted">
                 Quick Password Generator
@@ -538,22 +566,22 @@ export function PopupApp() {
               <div className="flex items-center gap-1">
                 <button
                   type="button"
-                  onClick={regenerate}
-                  className="rounded p-1 text-muted hover:bg-elevated hover:text-ink"
+                  onClick={() => regenerate()}
+                  className="rounded-md p-1 text-muted transition hover:bg-elevated hover:text-ink active:scale-90"
                   title="Regenerate"
                 >
-                  <Dices className="h-3.5 w-3.5" />
+                  <Dices key={diceSpinKey} className="h-3.5 w-3.5 ext-spin-once" />
                 </button>
                 <button
                   type="button"
                   onClick={() => void copySecret(generatedPw, 'locked-gen', true)}
-                  className="rounded bg-elevated px-2 py-0.5 text-[10px] font-medium text-ink hover:bg-raised"
+                  className="rounded-md border border-line bg-elevated px-2 py-0.5 text-[10px] font-medium text-ink transition hover:border-brand/50 active:scale-95"
                 >
                   {copiedId === 'locked-gen' ? 'Copied' : 'Copy'}
                 </button>
               </div>
             </div>
-            <div className="truncate rounded bg-elevated px-2.5 py-1.5 font-mono text-xs text-success">
+            <div className="truncate rounded-lg border border-line/60 bg-elevated/80 px-2.5 py-1.5 font-mono text-xs text-success">
               {generatedPw}
             </div>
           </div>
@@ -561,71 +589,73 @@ export function PopupApp() {
       ) : (
         /* UNLOCKED COMPANION WORKSPACE */
         <>
-          {/* Navigation Tabs */}
-          <nav className="grid shrink-0 grid-cols-3 border-b border-line bg-surface p-1 text-xs">
-            <button
-              type="button"
-              onClick={() => setTab('vault')}
-              className={cn(
-                'flex items-center justify-center gap-1.5 rounded-md py-1.5 font-medium transition',
-                tab === 'vault'
-                  ? 'bg-brand text-brand-ink shadow-sm'
-                  : 'text-muted hover:text-ink'
-              )}
-            >
-              <ShieldCheck className="h-3.5 w-3.5" />
-              Vault
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setNewUrl(activeSite.fullUrl);
-                setNewName(formatSiteName(activeSite.domain, activeSite.title));
-                setTab('add');
-              }}
-              className={cn(
-                'flex items-center justify-center gap-1.5 rounded-md py-1.5 font-medium transition',
-                tab === 'add'
-                  ? 'bg-brand text-brand-ink shadow-sm'
-                  : 'text-muted hover:text-ink'
-              )}
-            >
-              <Plus className="h-3.5 w-3.5" />
-              Add Login
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('generator')}
-              className={cn(
-                'flex items-center justify-center gap-1.5 rounded-md py-1.5 font-medium transition',
-                tab === 'generator'
-                  ? 'bg-brand text-brand-ink shadow-sm'
-                  : 'text-muted hover:text-ink'
-              )}
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              Generator
-            </button>
-          </nav>
+          {/* Animated Segmented Pill Navigation Bar */}
+          <div className="relative z-10 shrink-0 border-b border-line/70 bg-surface/70 px-3 py-2">
+            <nav className="relative grid grid-cols-3 rounded-xl border border-line/80 bg-elevated/90 p-1">
+              {/* Sliding Active Pill Background */}
+              <span
+                aria-hidden
+                style={{
+                  left: '4px',
+                  width: 'calc((100% - 8px) / 3)',
+                  transform: `translateX(${activeTabIndex * 100}%)`
+                }}
+                className="pointer-events-none absolute inset-y-1 rounded-lg bg-brand shadow-glow transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
+              />
 
-          {/* TAB 1: VAULT (AUTO-MATCHED + ALL LOGINS, PASSWORDS ALWAYS MASKED) */}
+              {NAV_TABS.map(({ id, label, icon: Icon }) => {
+                const isActive = tab === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => {
+                      if (id === 'add') {
+                        setNewUrl(activeSite.fullUrl);
+                        setNewName(formatSiteName(activeSite.domain, activeSite.title));
+                      }
+                      setTab(id);
+                    }}
+                    className={cn(
+                      'relative z-10 flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-[11px] font-semibold whitespace-nowrap transition-colors duration-200',
+                      isActive
+                        ? 'text-brand-ink'
+                        : 'text-muted hover:text-ink'
+                    )}
+                  >
+                    <Icon className="h-3.5 w-3.5 shrink-0" />
+                    <span>{label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
+
+          {/* TAB 1: VAULT */}
           {tab === 'vault' && (
-            <div className="flex min-h-0 flex-1 flex-col">
-              {/* Active Site Indicator + Search */}
-              <div className="shrink-0 space-y-2 border-b border-line bg-surface/60 p-3">
-                <div className="flex items-center justify-between rounded-lg border border-line bg-elevated/80 px-2.5 py-1.5 text-[11px]">
+            <div
+              key="tab-vault"
+              className="flex min-h-0 flex-1 flex-col ext-tab-panel"
+            >
+              {/* Active Site Bar + Search */}
+              <div className="shrink-0 space-y-2 border-b border-line/60 bg-surface/40 px-3 py-2.5">
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-line/90 bg-elevated/80 px-2.5 py-1.5 text-[11px]">
                   <div className="flex min-w-0 items-center gap-1.5 text-muted">
+                    <span className="relative flex h-2 w-2 shrink-0">
+                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-brand opacity-60" />
+                      <span className="relative inline-flex h-2 w-2 rounded-full bg-brand" />
+                    </span>
                     <Globe className="h-3.5 w-3.5 shrink-0 text-brand" />
                     <span className="truncate">
                       {activeSite.domain ? (
                         <>
-                          Active site:{' '}
+                          Site:{' '}
                           <strong className="font-semibold text-ink">
                             {activeSite.domain}
                           </strong>
                         </>
                       ) : (
-                        'Browser system tab'
+                        'System tab'
                       )}
                     </span>
                   </div>
@@ -636,7 +666,7 @@ export function PopupApp() {
                       setNewName(formatSiteName(activeSite.domain, activeSite.title));
                       setTab('add');
                     }}
-                    className="shrink-0 font-medium text-brand hover:underline"
+                    className="shrink-0 rounded-md bg-brand/15 px-2 py-0.5 text-[10px] font-semibold text-brand transition hover:bg-brand/25 active:scale-95"
                   >
                     + Save site
                   </button>
@@ -648,14 +678,24 @@ export function PopupApp() {
                     type="text"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Search all logins (e.g. Gmail, GitHub)..."
-                    className="h-8 w-full rounded-lg border border-line bg-elevated pl-8 pr-3 text-xs text-ink placeholder:text-muted focus:border-brand focus:outline-none"
+                    placeholder="Search logins (e.g. Gmail, GitHub)..."
+                    className="h-8.5 w-full rounded-xl border border-line/90 bg-elevated/90 pl-8 pr-7 text-xs text-ink placeholder:text-muted transition focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none"
                   />
+                  {search && (
+                    <button
+                      type="button"
+                      onClick={() => setSearch('')}
+                      aria-label="Clear search"
+                      className="absolute right-2 top-2 rounded p-0.5 text-muted hover:text-ink"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                 </div>
               </div>
 
               {/* Scrollable Login List */}
-              <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3 scrollbar-thin">
+              <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-2.5 ext-scroll">
                 {matchedItems.length > 0 && (
                   <div>
                     <div className="mb-1.5 flex items-center justify-between px-1">
@@ -664,10 +704,11 @@ export function PopupApp() {
                       </span>
                     </div>
                     <div className="space-y-2">
-                      {matchedItems.map((item) => (
+                      {matchedItems.map((item, idx) => (
                         <VaultLoginCard
                           key={item.id}
                           item={item}
+                          index={idx}
                           highlighted
                           copiedId={copiedId}
                           onCopy={copySecret}
@@ -687,23 +728,24 @@ export function PopupApp() {
                   </div>
 
                   {otherItems.length === 0 && matchedItems.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-line p-6 text-center">
+                    <div className="rounded-2xl border border-dashed border-line bg-surface/50 p-6 text-center ext-card-enter">
                       <p className="text-xs text-muted">No matching logins found.</p>
                       <button
                         type="button"
                         onClick={() => setTab('add')}
-                        className="mt-2.5 inline-flex items-center gap-1 rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-brand-ink"
+                        className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-brand px-3.5 py-2 text-xs font-semibold text-brand-ink shadow-glow transition hover:brightness-110 active:scale-95"
                       >
-                        <Plus className="h-3.5 w-3.5" /> Add Login for{' '}
-                        {activeSite.domain || 'Site'}
+                        <Plus className="h-3.5 w-3.5" />
+                        Add Login for {activeSite.domain || 'Site'}
                       </button>
                     </div>
                   ) : (
                     <div className="space-y-2">
-                      {otherItems.map((item) => (
+                      {otherItems.map((item, idx) => (
                         <VaultLoginCard
                           key={item.id}
                           item={item}
+                          index={idx + matchedItems.length}
                           highlighted={false}
                           copiedId={copiedId}
                           onCopy={copySecret}
@@ -717,11 +759,12 @@ export function PopupApp() {
             </div>
           )}
 
-          {/* TAB 2: ADD NEW LOGIN DIRECTLY TO VAULT */}
+          {/* TAB 2: ADD LOGIN */}
           {tab === 'add' && (
             <form
+              key="tab-add"
               onSubmit={handleSaveNewLogin}
-              className="flex min-h-0 flex-1 flex-col justify-between overflow-y-auto p-3.5 scrollbar-thin"
+              className="flex min-h-0 flex-1 flex-col justify-between overflow-y-auto px-3.5 py-3 ext-scroll ext-tab-panel"
             >
               <div className="space-y-3">
                 <div>
@@ -734,7 +777,7 @@ export function PopupApp() {
                     value={newName}
                     onChange={(e) => setNewName(e.target.value)}
                     placeholder="e.g. Gmail"
-                    className="h-9 w-full rounded-lg border border-line bg-elevated px-3 text-xs text-ink focus:border-brand focus:outline-none"
+                    className="h-9 w-full rounded-xl border border-line bg-elevated/90 px-3 text-xs text-ink transition focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none"
                   />
                 </div>
 
@@ -747,7 +790,7 @@ export function PopupApp() {
                     value={newUrl}
                     onChange={(e) => setNewUrl(e.target.value)}
                     placeholder="https://accounts.google.com"
-                    className="h-9 w-full rounded-lg border border-line bg-elevated px-3 font-mono text-xs text-ink focus:border-brand focus:outline-none"
+                    className="h-9 w-full rounded-xl border border-line bg-elevated/90 px-3 font-mono text-xs text-ink transition focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none"
                   />
                 </div>
 
@@ -760,7 +803,7 @@ export function PopupApp() {
                     value={newUsername}
                     onChange={(e) => setNewUsername(e.target.value)}
                     placeholder="you@gmail.com"
-                    className="h-9 w-full rounded-lg border border-line bg-elevated px-3 text-xs text-ink focus:border-brand focus:outline-none"
+                    className="h-9 w-full rounded-xl border border-line bg-elevated/90 px-3 text-xs text-ink transition focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none"
                   />
                 </div>
 
@@ -772,6 +815,7 @@ export function PopupApp() {
                     <button
                       type="button"
                       onClick={() => {
+                        setDiceSpinKey((k) => k + 1);
                         const pw = generatePassword({
                           length: 18,
                           uppercase: true,
@@ -784,9 +828,13 @@ export function PopupApp() {
                         void copySecret(pw, 'new-pw', true);
                         flashBanner('ok', 'Strong password generated & copied.');
                       }}
-                      className="inline-flex items-center gap-1 text-[11px] font-medium text-brand hover:underline"
+                      className="inline-flex items-center gap-1 rounded-md bg-brand/15 px-2 py-0.5 text-[10px] font-semibold text-brand transition hover:bg-brand/25 active:scale-95"
                     >
-                      <Dices className="h-3 w-3" /> Auto-generate
+                      <Dices
+                        key={diceSpinKey}
+                        className="h-3 w-3 ext-spin-once"
+                      />
+                      Auto-generate
                     </button>
                   </div>
                   <input
@@ -795,23 +843,23 @@ export function PopupApp() {
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
                     placeholder="••••••••••••"
-                    className="h-9 w-full rounded-lg border border-line bg-elevated px-3 font-mono text-xs text-ink focus:border-brand focus:outline-none"
+                    className="h-9 w-full rounded-xl border border-line bg-elevated/90 px-3 font-mono text-xs text-ink transition focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none"
                   />
                 </div>
               </div>
 
-              <div className="mt-4 flex gap-2 border-t border-line pt-3">
+              <div className="mt-3 flex gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setTab('vault')}
-                  className="h-9 flex-1 rounded-lg border border-line bg-elevated text-xs font-medium text-ink hover:bg-raised"
+                  className="h-9 flex-1 rounded-xl border border-line bg-elevated text-xs font-medium text-ink transition hover:bg-raised active:scale-95"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={savingItem}
-                  className="h-9 flex-1 rounded-lg bg-brand text-xs font-semibold text-brand-ink transition hover:opacity-90 disabled:opacity-50"
+                  className="h-9 flex-1 rounded-xl bg-brand text-xs font-semibold text-brand-ink shadow-glow transition hover:brightness-110 active:scale-95 disabled:opacity-50"
                 >
                   {savingItem ? 'Encrypting...' : 'Save to Vault'}
                 </button>
@@ -819,30 +867,49 @@ export function PopupApp() {
             </form>
           )}
 
-          {/* TAB 3: PASSWORD GENERATOR */}
+          {/* TAB 3: GENERATE */}
           {tab === 'generator' && (
-            <div className="flex min-h-0 flex-1 flex-col justify-between p-3.5">
-              <div className="space-y-4">
-                <div className="rounded-xl border border-line bg-surface p-3">
-                  <div className="break-all font-mono text-sm font-medium text-success">
+            <div
+              key="tab-generator"
+              className="flex min-h-0 flex-1 flex-col justify-between px-3.5 py-3 ext-tab-panel"
+            >
+              <div className="space-y-3">
+                <div className="rounded-2xl border border-line bg-surface/95 p-3 shadow-sm">
+                  <div className="mb-2 flex items-center justify-between">
+                    <span className="inline-flex items-center gap-1 rounded-md bg-success/15 px-2 py-0.5 text-[10px] font-semibold text-success">
+                      <ShieldCheck className="h-3 w-3" />
+                      {genLength >= 16 ? 'Strong · CSPRNG' : 'Good · CSPRNG'}
+                    </span>
+                    <span className="font-mono text-[10px] text-muted">
+                      {genLength} chars
+                    </span>
+                  </div>
+
+                  <div className="rounded-xl border border-line/70 bg-elevated/90 px-3 py-2.5 font-mono text-[13px] font-medium break-all text-success">
                     {generatedPw}
                   </div>
-                  <div className="mt-3 flex gap-2">
+
+                  <div className="mt-2.5 flex gap-2">
                     <button
                       type="button"
-                      onClick={regenerate}
-                      className="inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg border border-line bg-elevated text-xs font-medium text-ink hover:bg-raised"
+                      onClick={() => regenerate()}
+                      className="inline-flex h-8.5 flex-1 items-center justify-center gap-1.5 rounded-xl border border-line bg-elevated text-xs font-medium text-ink transition hover:border-brand/40 hover:bg-raised active:scale-95"
                     >
-                      <Dices className="h-3.5 w-3.5" /> Regenerate
+                      <Dices
+                        key={diceSpinKey}
+                        className="h-3.5 w-3.5 text-brand ext-spin-once"
+                      />
+                      Regenerate
                     </button>
                     <button
                       type="button"
                       onClick={() => void copySecret(generatedPw, 'gen-tab', true)}
-                      className="inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg bg-brand text-xs font-semibold text-brand-ink"
+                      className="inline-flex h-8.5 flex-1 items-center justify-center gap-1.5 rounded-xl bg-brand text-xs font-semibold text-brand-ink shadow-glow transition hover:brightness-110 active:scale-95"
                     >
                       {copiedId === 'gen-tab' ? (
                         <>
-                          <Check className="h-3.5 w-3.5" /> Copied
+                          <Check className="h-3.5 w-3.5 ext-pop-icon" />
+                          Copied
                         </>
                       ) : (
                         'Copy Password'
@@ -851,10 +918,12 @@ export function PopupApp() {
                   </div>
                 </div>
 
-                <div className="space-y-3 rounded-xl border border-line bg-surface p-3">
+                <div className="space-y-3 rounded-2xl border border-line bg-surface/95 p-3">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="text-muted">Length</span>
-                    <span className="font-mono font-semibold text-ink">{genLength}</span>
+                    <span className="font-medium text-muted">Password Length</span>
+                    <span className="rounded-md bg-elevated px-2 py-0.5 font-mono text-xs font-semibold text-brand">
+                      {genLength}
+                    </span>
                   </div>
                   <input
                     type="range"
@@ -864,21 +933,12 @@ export function PopupApp() {
                     onChange={(e) => {
                       const val = parseInt(e.target.value, 10);
                       setGenLength(val);
-                      setGeneratedPw(
-                        generatePassword({
-                          length: val,
-                          uppercase: genUpper,
-                          lowercase: genLower,
-                          numbers: genDigits,
-                          symbols: genSymbols,
-                          avoidAmbiguous: true
-                        })
-                      );
+                      regenerate(val);
                     }}
-                    className="w-full accent-[var(--lc-brand)]"
+                    className="w-full cursor-pointer accent-[var(--lc-brand)]"
                   />
 
-                  <div className="grid grid-cols-2 gap-2 pt-1 text-xs">
+                  <div className="grid grid-cols-2 gap-2 pt-0.5">
                     {(
                       [
                         ['Uppercase (A-Z)', genUpper, setGenUpper],
@@ -889,7 +949,12 @@ export function PopupApp() {
                     ).map(([label, checked, setter]) => (
                       <label
                         key={label}
-                        className="flex cursor-pointer items-center gap-2 rounded-lg border border-line bg-elevated px-2.5 py-1.5"
+                        className={cn(
+                          'flex cursor-pointer items-center gap-2 rounded-xl border px-2.5 py-2 text-[11px] font-medium transition-all duration-150 active:scale-95',
+                          checked
+                            ? 'border-brand/45 bg-brand/10 text-ink'
+                            : 'border-line bg-elevated/70 text-muted hover:text-ink'
+                        )}
                       >
                         <input
                           type="checkbox"
@@ -897,33 +962,50 @@ export function PopupApp() {
                           onChange={(e) => setter(e.target.checked)}
                           className="accent-[var(--lc-brand)]"
                         />
-                        <span className="text-[11px] text-ink">{label}</span>
+                        <span className="truncate">{label}</span>
                       </label>
                     ))}
                   </div>
                 </div>
               </div>
-
-              <p className="text-center text-[10px] text-muted">
-                Generated locally via Web Crypto CSPRNG · Clipboard auto-clears in 30s
-              </p>
             </div>
           )}
         </>
       )}
+
+      {/* Anchored Bottom Status Bar */}
+      <footer className="relative z-10 flex h-7.5 shrink-0 items-center justify-between border-t border-line/70 bg-surface/90 px-4 text-[10px] text-muted">
+        <span className="flex items-center gap-1">
+          <ShieldCheck className="h-3 w-3 text-success" />
+          AES-256-GCM · Zero-Knowledge
+        </span>
+        <span>
+          By{' '}
+          <a
+            href="https://kalmux1.github.io/Kalmux-Portfolio/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-medium text-brand hover:underline"
+          >
+            Kalmux
+          </a>
+        </span>
+      </footer>
     </div>
   );
 }
 
-/* Vault Item Card — Passwords remain strictly hidden (no reveal button) */
+/* Vault Item Card — Passwords stay strictly hidden (copy & autofill only) */
 function VaultLoginCard({
   item,
+  index,
   highlighted,
   copiedId,
   onCopy,
   onFill
 }: {
   item: DecryptedVaultItem;
+  index: number;
   highlighted: boolean;
   copiedId: string | null;
   onCopy: (value: string, tag: string, isSensitive?: boolean) => Promise<void>;
@@ -931,66 +1013,83 @@ function VaultLoginCard({
 }) {
   if (item.payload.type !== 'login') return null;
   const login = item.payload.login;
+  const initial = (item.payload.name.trim()[0] ?? '?').toUpperCase();
 
   return (
     <div
+      style={{ animationDelay: `${Math.min(index * 45, 270)}ms` }}
       className={cn(
-        'rounded-xl border bg-surface p-2.5 transition',
+        'group rounded-2xl border bg-surface/95 p-2.5 transition-all duration-200 hover:-translate-y-0.5 hover:bg-elevated/90 ext-card-enter',
         highlighted
           ? 'border-brand/60 shadow-[inset_3px_0_0_var(--lc-brand)]'
-          : 'border-line hover:border-line/80'
+          : 'border-line/90 hover:border-brand/35'
       )}
     >
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-xs font-semibold text-ink">
-            {item.payload.name}
+      <div className="flex items-center justify-between gap-2">
+        {/* Left: Monogram Avatar + Credentials */}
+        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+          <div
+            className={cn(
+              'flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border text-xs font-bold',
+              highlighted
+                ? 'border-brand/40 bg-gradient-to-br from-brand/30 to-aqua-500/15 text-brand'
+                : 'border-line bg-elevated text-ink'
+            )}
+          >
+            {initial}
           </div>
-          <div className="mt-0.5 truncate text-[11px] text-muted">
-            {login.username || 'No username'}
-          </div>
-          <div className="mt-1 font-mono text-[10px] tracking-widest text-muted/70">
-            ••••••••••••
+
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-xs font-semibold text-ink">
+              {item.payload.name}
+            </div>
+            <div className="truncate text-[11px] text-muted">
+              {login.username || 'No username'}
+            </div>
+            <div className="mt-0.5 font-mono text-[10px] tracking-[0.2em] text-muted/65">
+              ••••••••••
+            </div>
           </div>
         </div>
 
+        {/* Right: Compact Action Pills */}
         <div className="flex shrink-0 items-center gap-1">
           <button
             type="button"
             onClick={() => void onCopy(login.username, `${item.id}-u`, false)}
             title="Copy username"
-            className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-elevated px-2 text-[10px] font-medium text-ink transition hover:border-brand/50"
+            className="inline-flex h-7 items-center gap-1 rounded-lg border border-line bg-elevated px-2 text-[10px] font-medium text-ink transition-all duration-150 hover:border-brand/50 hover:bg-raised active:scale-90"
           >
             {copiedId === `${item.id}-u` ? (
-              <Check className="h-3 w-3 text-success" />
+              <Check className="h-3 w-3 text-success ext-pop-icon" />
             ) : (
               <User className="h-3 w-3 text-muted" />
             )}
-            User
+            <span>User</span>
           </button>
 
           <button
             type="button"
             onClick={() => void onCopy(login.password, `${item.id}-p`, true)}
             title="Copy hidden password"
-            className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-elevated px-2 text-[10px] font-medium text-ink transition hover:border-brand/50"
+            className="inline-flex h-7 items-center gap-1 rounded-lg border border-line bg-elevated px-2 text-[10px] font-medium text-ink transition-all duration-150 hover:border-brand/50 hover:bg-raised active:scale-90"
           >
             {copiedId === `${item.id}-p` ? (
-              <Check className="h-3 w-3 text-success" />
+              <Check className="h-3 w-3 text-success ext-pop-icon" />
             ) : (
               <KeyRound className="h-3 w-3 text-brand" />
             )}
-            Pass
+            <span>Pass</span>
           </button>
 
           <button
             type="button"
             onClick={() => onFill(login)}
             title="Autofill on active page"
-            className="inline-flex h-7 items-center gap-1 rounded-md bg-brand px-2 text-[10px] font-semibold text-brand-ink transition hover:opacity-90"
+            className="inline-flex h-7 items-center gap-1 rounded-lg bg-brand px-2.5 text-[10px] font-semibold text-brand-ink shadow-sm transition-all duration-150 hover:brightness-110 active:scale-90"
           >
             <Wand2 className="h-3 w-3" />
-            Fill
+            <span>Fill</span>
           </button>
         </div>
       </div>
