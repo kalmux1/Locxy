@@ -39,6 +39,8 @@ export interface LoginData {
   password: string;
   /** otpauth:// URI (or bare base32 secret). Empty string when unused. */
   totp: string;
+  /** Optional one-time 2FA backup / recovery codes. */
+  recoveryCodes?: string[];
   uris: LoginUri[];
   /** epoch ms of the last password change, or null. */
   passwordRevisionDate: number | null;

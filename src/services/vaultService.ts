@@ -514,7 +514,6 @@ export function itemTypeOf(item: DecryptedVaultItem): ItemType {
   return item.type;
 }
 
-
 export async function createLoginFromExtension(
   userId: string,
   vaultKey: CryptoKey,
@@ -535,6 +534,7 @@ export async function createLoginFromExtension(
       password: input.password,
       uris: cleanUrl ? [{ uri: cleanUrl, match: 'domain' }] : [],
       totp: '',
+      recoveryCodes: [],
       passwordRevisionDate: now
     }
   };

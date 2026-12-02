@@ -1,6 +1,7 @@
-import { ExternalLink, Eye, EyeOff, User } from 'lucide-react';
+import { Check, Copy, ExternalLink, Eye, EyeOff, KeyRound, User } from 'lucide-react';
 import { useState } from 'react';
 
+import { useClipboard } from '@/hooks/useClipboard';
 import { CopyButton } from '../CopyButton';
 import { TotpRing } from '../TotpRing';
 import type { DecryptedVaultItem, LoginItemPayload } from '@/types/vault';
@@ -19,8 +20,21 @@ function hostOf(uri: string): string {
 
 export function LoginDetail({ item }: Props) {
   const { login } = item.payload;
+  const { copy } = useClipboard();
   const [revealPw, setRevealPw] = useState(false);
+  const [revealCodes, setRevealCodes] = useState(false);
+  const [copiedCodeIdx, setCopiedCodeIdx] = useState<number | null>(null);
+
   const masked = '•'.repeat(12); // fixed length — no password length leak
+  const recoveryCodes = (login.recoveryCodes ?? []).filter((c) => c.trim().length > 0);
+
+  const handleCopySingleCode = async (code: string, idx: number) => {
+    await copy(code, 'Recovery code');
+    setCopiedCodeIdx(idx);
+    window.setTimeout(() => {
+      setCopiedCodeIdx((prev) => (prev === idx ? null : prev));
+    }, 1500);
+  };
 
   return (
     <div className="space-y-4">
@@ -58,6 +72,62 @@ export function LoginDetail({ item }: Props) {
           {login.totp && <TotpRing raw={login.totp} />}
         </div>
       </section>
+
+      {recoveryCodes.length > 0 && (
+        <section className="rounded-lg border border-line bg-surface p-4">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <KeyRound className="h-3.5 w-3.5 text-brand" aria-hidden />
+              <h3 className="text-[10px] font-semibold uppercase tracking-wider text-muted">
+                Recovery codes ({recoveryCodes.length})
+              </h3>
+            </div>
+
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setRevealCodes((v) => !v)}
+                className="inline-flex h-7 items-center gap-1 rounded px-2 text-xs text-brand hover:bg-elevated"
+              >
+                {revealCodes ? (
+                  <>
+                    <EyeOff className="h-3.5 w-3.5" /> Hide
+                  </>
+                ) : (
+                  <>
+                    <Eye className="h-3.5 w-3.5" /> Show
+                  </>
+                )}
+              </button>
+              <CopyButton value={recoveryCodes.join('\n')} label="All recovery codes" />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {recoveryCodes.map((code, idx) => (
+              <button
+                key={`${idx}-${code}`}
+                type="button"
+                onClick={() => void handleCopySingleCode(code, idx)}
+                title="Click to copy recovery code"
+                className="group flex items-center justify-between gap-2 rounded-lg border border-line bg-elevated/70 px-3 py-2 text-left transition hover:border-brand/50 hover:bg-elevated"
+              >
+                <span className="truncate font-mono text-xs text-ink">
+                  {revealCodes ? code : '••••-••••'}
+                </span>
+                {copiedCodeIdx === idx ? (
+                  <Check className="h-3.5 w-3.5 shrink-0 text-success" aria-hidden />
+                ) : (
+                  <Copy
+                    className="h-3.5 w-3.5 shrink-0 text-muted opacity-60 transition-opacity group-hover:opacity-100"
+                    aria-hidden
+                  />
+                )}
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
 
       {login.uris.length > 0 && (
         <section className="rounded-lg border border-line bg-surface p-4">
