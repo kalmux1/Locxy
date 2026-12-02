@@ -51,8 +51,8 @@ export function ItemListItem({ item, active, onClick }: Props) {
       className={cn(
         'group relative flex w-full cursor-pointer items-center gap-3 border-b border-line/50 px-3.5 py-3 text-left transition-all duration-150',
         active
-          ? 'bg-brand/12 shadow-[inset_3px_0_0_var(--lc-brand)]'
-          : 'hover:bg-elevated/70'
+          ? 'bg-brand/15 backdrop-blur-xs shadow-[inset_3px_0_0_var(--lc-brand)]'
+          : 'bg-surface/45 backdrop-blur-[1px] hover:bg-elevated/80'
       )}
     >
       <div className="transition-transform duration-150 group-hover:scale-105">

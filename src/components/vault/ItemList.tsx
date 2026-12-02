@@ -38,8 +38,8 @@ export function ItemList() {
   const isTrash = filter === 'trash';
 
   return (
-    <div className="flex h-full flex-col">
-      <div className="shrink-0 border-b border-line px-3 py-3">
+    <div className="flex h-full flex-col bg-canvas bg-vault-grid">
+      <div className="shrink-0 border-b border-line bg-surface/80 px-3 py-3 backdrop-blur-md">
         <div className="mb-2 flex items-center justify-between">
           <h2 className="text-sm font-semibold text-ink">
             {title}
@@ -71,14 +71,14 @@ export function ItemList() {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search vault…"
-                className="h-9 w-full rounded-lg border border-line bg-elevated pl-8 pr-3 text-xs text-ink placeholder:text-muted/60 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/40"
+                className="h-9 w-full rounded-lg border border-line bg-elevated/90 pl-8 pr-3 text-xs text-ink placeholder:text-muted/60 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/40"
               />
             </div>
             <select
               value={sort}
               onChange={(e) => setSort(e.target.value as SortMode)}
               aria-label="Sort items"
-              className="h-8 w-full rounded-lg border border-line bg-elevated px-2 text-xs text-ink focus:border-brand focus:outline-none"
+              className="h-8 w-full rounded-lg border border-line bg-elevated/90 px-2 text-xs text-ink focus:border-brand focus:outline-none"
             >
               <option value="name">Sort: Name</option>
               <option value="updated">Sort: Recently updated</option>
