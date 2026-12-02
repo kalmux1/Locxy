@@ -1,6 +1,7 @@
 import {
   AlertCircle,
   Check,
+  Copy,
   Dices,
   ExternalLink,
   Globe,
@@ -67,6 +68,13 @@ function formatSiteName(domain: string, pageTitle: string): string {
   return pageTitle.split(/[-|—]/)[0]?.trim() || '';
 }
 
+function parseRecoveryCodesInput(raw: string): string[] {
+  return raw
+    .split(/[\s,;]+/)
+    .map((c) => c.trim())
+    .filter(Boolean);
+}
+
 async function saveVaultKeyToSessionRam(vaultKey: CryptoKey): Promise<void> {
   const jwk = await crypto.subtle.exportKey('jwk', vaultKey);
   await new Promise<void>((resolve) => {
@@ -127,6 +135,7 @@ export function PopupApp() {
   const [newUrl, setNewUrl] = useState('');
   const [newUsername, setNewUsername] = useState('');
   const [newPassword, setNewPassword] = useState('');
+  const [newRecoveryCodes, setNewRecoveryCodes] = useState('');
   const [savingItem, setSavingItem] = useState(false);
 
   // Generator state
@@ -330,14 +339,17 @@ export function PopupApp() {
 
     setSavingItem(true);
     try {
+      const parsedCodes = parseRecoveryCodesInput(newRecoveryCodes);
       await createLoginFromExtension(userId, vaultKey, {
         name: newName,
         url: newUrl,
         username: newUsername,
-        password: newPassword
+        password: newPassword,
+        recoveryCodes: parsedCodes
       });
       setNewUsername('');
       setNewPassword('');
+      setNewRecoveryCodes('');
       setTab('vault');
       flashBanner('ok', 'Encrypted & saved to your Locxy vault.');
     } catch (err) {
@@ -390,11 +402,16 @@ export function PopupApp() {
     return { matchedItems: matched, otherItems: others };
   }, [items, search, activeSite.domain]);
 
+  const parsedNewCodeCount = useMemo(
+    () => parseRecoveryCodesInput(newRecoveryCodes).length,
+    [newRecoveryCodes]
+  );
+
   const activeTabIndex = NAV_TABS.findIndex((t) => t.id === tab);
 
   if (!authReady) {
     return (
-      <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-canvas text-muted">
+      <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-canvas bg-vault-grid text-muted">
         <img
           src={logoSrc}
           alt="Locxy"
@@ -406,15 +423,9 @@ export function PopupApp() {
   }
 
   return (
-    <div className="relative flex h-full w-full flex-col overflow-hidden bg-canvas text-ink select-none">
-      {/* Subtle Ambient Top Glow */}
-      <div
-        aria-hidden
-        className="pointer-events-none absolute -top-20 left-1/2 h-40 w-72 -translate-x-1/2 rounded-full bg-brand/20 blur-3xl"
-      />
-
+    <div className="relative flex h-full w-full flex-col overflow-hidden bg-canvas bg-vault-grid text-ink select-none">
       {/* Top Header */}
-      <header className="relative z-10 flex h-12 shrink-0 items-center justify-between border-b border-line/80 bg-surface/90 px-3.5 backdrop-blur-md">
+      <header className="relative z-10 flex h-12 shrink-0 items-center justify-between border-b border-line/80 bg-surface/85 px-3.5 backdrop-blur-md">
         <div className="flex items-center gap-2.5">
           <div className="relative">
             <img
@@ -465,7 +476,7 @@ export function PopupApp() {
       {bannerMsg && (
         <div
           className={cn(
-            'relative z-20 flex shrink-0 items-center gap-2 border-b px-3.5 py-2 text-[11px] font-medium ext-tab-panel',
+            'relative z-20 flex shrink-0 items-center gap-2 border-b px-3.5 py-2 text-[11px] font-medium backdrop-blur-md ext-tab-panel',
             bannerMsg.kind === 'ok'
               ? 'border-success/30 bg-success/15 text-success'
               : 'border-danger/30 bg-danger/15 text-danger'
@@ -485,7 +496,7 @@ export function PopupApp() {
         <main className="relative z-10 flex min-h-0 flex-1 flex-col justify-between p-4">
           <div className="my-auto space-y-4 ext-tab-panel">
             <div className="text-center">
-              <div className="mx-auto mb-2.5 flex h-12 w-12 items-center justify-center rounded-2xl border border-brand/35 bg-gradient-to-br from-brand/25 to-aqua-500/10 text-brand shadow-glow">
+              <div className="mx-auto mb-2.5 flex h-12 w-12 items-center justify-center rounded-2xl border border-brand/35 bg-linear-to-br from-brand/25 to-aqua-500/10 text-brand shadow-glow backdrop-blur-xs">
                 <Lock className="h-5 w-5" />
               </div>
               <h2 className="text-base font-semibold tracking-tight text-ink">
@@ -558,7 +569,7 @@ export function PopupApp() {
           </div>
 
           {/* Quick Generator Card while locked */}
-          <div className="rounded-xl border border-line/90 bg-surface/90 p-3 backdrop-blur-sm">
+          <div className="rounded-xl border border-line/90 bg-surface/85 p-3 backdrop-blur-sm">
             <div className="mb-1.5 flex items-center justify-between">
               <span className="text-[10px] font-semibold uppercase tracking-wider text-muted">
                 Quick Password Generator
@@ -590,7 +601,7 @@ export function PopupApp() {
         /* UNLOCKED COMPANION WORKSPACE */
         <>
           {/* Animated Segmented Pill Navigation Bar */}
-          <div className="relative z-10 shrink-0 border-b border-line/70 bg-surface/70 px-3 py-2">
+          <div className="relative z-10 shrink-0 border-b border-line/70 bg-surface/65 px-3 py-2 backdrop-blur-sm">
             <nav className="relative grid grid-cols-3 rounded-xl border border-line/80 bg-elevated/90 p-1">
               {/* Sliding Active Pill Background */}
               <span
@@ -638,7 +649,7 @@ export function PopupApp() {
               className="flex min-h-0 flex-1 flex-col ext-tab-panel"
             >
               {/* Active Site Bar + Search */}
-              <div className="shrink-0 space-y-2 border-b border-line/60 bg-surface/40 px-3 py-2.5">
+              <div className="shrink-0 space-y-2 border-b border-line/60 bg-surface/40 px-3 py-2.5 backdrop-blur-xs">
                 <div className="flex items-center justify-between gap-2 rounded-xl border border-line/90 bg-elevated/80 px-2.5 py-1.5 text-[11px]">
                   <div className="flex min-w-0 items-center gap-1.5 text-muted">
                     <span className="relative flex h-2 w-2 shrink-0">
@@ -679,7 +690,7 @@ export function PopupApp() {
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                     placeholder="Search logins (e.g. Gmail, GitHub)..."
-                    className="h-8.5 w-full rounded-xl border border-line/90 bg-elevated/90 pl-8 pr-7 text-xs text-ink placeholder:text-muted transition focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none"
+                    className="h-8.5 w-full rounded-xl border border-line/90 bg-elevated/85 pl-8 pr-7 text-xs text-ink placeholder:text-muted transition focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none"
                   />
                   {search && (
                     <button
@@ -728,7 +739,7 @@ export function PopupApp() {
                   </div>
 
                   {otherItems.length === 0 && matchedItems.length === 0 ? (
-                    <div className="rounded-2xl border border-dashed border-line bg-surface/50 p-6 text-center ext-card-enter">
+                    <div className="rounded-2xl border border-dashed border-line bg-surface/65 p-6 text-center backdrop-blur-xs ext-card-enter">
                       <p className="text-xs text-muted">No matching logins found.</p>
                       <button
                         type="button"
@@ -764,9 +775,9 @@ export function PopupApp() {
             <form
               key="tab-add"
               onSubmit={handleSaveNewLogin}
-              className="flex min-h-0 flex-1 flex-col justify-between overflow-y-auto px-3.5 py-3 ext-scroll ext-tab-panel"
+              className="flex min-h-0 flex-1 flex-col justify-between overflow-y-auto px-3.5 py-2.5 ext-scroll ext-tab-panel"
             >
-              <div className="space-y-3">
+              <div className="space-y-2.5">
                 <div>
                   <label className="mb-1 block text-[11px] font-medium text-muted">
                     Website / App Name
@@ -777,7 +788,7 @@ export function PopupApp() {
                     value={newName}
                     onChange={(e) => setNewName(e.target.value)}
                     placeholder="e.g. Gmail"
-                    className="h-9 w-full rounded-xl border border-line bg-elevated/90 px-3 text-xs text-ink transition focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none"
+                    className="h-8.5 w-full rounded-xl border border-line bg-elevated/85 px-3 text-xs text-ink transition focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none"
                   />
                 </div>
 
@@ -790,7 +801,7 @@ export function PopupApp() {
                     value={newUrl}
                     onChange={(e) => setNewUrl(e.target.value)}
                     placeholder="https://accounts.google.com"
-                    className="h-9 w-full rounded-xl border border-line bg-elevated/90 px-3 font-mono text-xs text-ink transition focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none"
+                    className="h-8.5 w-full rounded-xl border border-line bg-elevated/85 px-3 font-mono text-xs text-ink transition focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none"
                   />
                 </div>
 
@@ -803,7 +814,7 @@ export function PopupApp() {
                     value={newUsername}
                     onChange={(e) => setNewUsername(e.target.value)}
                     placeholder="you@gmail.com"
-                    className="h-9 w-full rounded-xl border border-line bg-elevated/90 px-3 text-xs text-ink transition focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none"
+                    className="h-8.5 w-full rounded-xl border border-line bg-elevated/85 px-3 text-xs text-ink transition focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none"
                   />
                 </div>
 
@@ -843,16 +854,36 @@ export function PopupApp() {
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
                     placeholder="••••••••••••"
-                    className="h-9 w-full rounded-xl border border-line bg-elevated/90 px-3 font-mono text-xs text-ink transition focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none"
+                    className="h-8.5 w-full rounded-xl border border-line bg-elevated/85 px-3 font-mono text-xs text-ink transition focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <div className="mb-1 flex items-center justify-between">
+                    <label className="text-[11px] font-medium text-muted">
+                      2FA Recovery Codes (Optional)
+                    </label>
+                    {parsedNewCodeCount > 0 && (
+                      <span className="rounded-md bg-brand/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-brand">
+                        {parsedNewCodeCount} {parsedNewCodeCount === 1 ? 'code' : 'codes'}
+                      </span>
+                    )}
+                  </div>
+                  <textarea
+                    rows={2}
+                    value={newRecoveryCodes}
+                    onChange={(e) => setNewRecoveryCodes(e.target.value)}
+                    placeholder="Paste backup codes separated by space, comma, or new line..."
+                    className="w-full resize-none rounded-xl border border-line bg-elevated/85 px-3 py-2 font-mono text-[11px] text-ink placeholder:text-muted/60 transition focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none"
                   />
                 </div>
               </div>
 
-              <div className="mt-3 flex gap-2 pt-2">
+              <div className="mt-2.5 flex gap-2 pt-1">
                 <button
                   type="button"
                   onClick={() => setTab('vault')}
-                  className="h-9 flex-1 rounded-xl border border-line bg-elevated text-xs font-medium text-ink transition hover:bg-raised active:scale-95"
+                  className="h-9 flex-1 rounded-xl border border-line bg-elevated/90 text-xs font-medium text-ink transition hover:bg-raised active:scale-95"
                 >
                   Cancel
                 </button>
@@ -874,7 +905,7 @@ export function PopupApp() {
               className="flex min-h-0 flex-1 flex-col justify-between px-3.5 py-3 ext-tab-panel"
             >
               <div className="space-y-3">
-                <div className="rounded-2xl border border-line bg-surface/95 p-3 shadow-sm">
+                <div className="rounded-2xl border border-line bg-surface/85 p-3 shadow-sm backdrop-blur-xs">
                   <div className="mb-2 flex items-center justify-between">
                     <span className="inline-flex items-center gap-1 rounded-md bg-success/15 px-2 py-0.5 text-[10px] font-semibold text-success">
                       <ShieldCheck className="h-3 w-3" />
@@ -918,7 +949,7 @@ export function PopupApp() {
                   </div>
                 </div>
 
-                <div className="space-y-3 rounded-2xl border border-line bg-surface/95 p-3">
+                <div className="space-y-3 rounded-2xl border border-line bg-surface/85 p-3 backdrop-blur-xs">
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-medium text-muted">Password Length</span>
                     <span className="rounded-md bg-elevated px-2 py-0.5 font-mono text-xs font-semibold text-brand">
@@ -935,7 +966,7 @@ export function PopupApp() {
                       setGenLength(val);
                       regenerate(val);
                     }}
-                    className="w-full cursor-pointer accent-[var(--lc-brand)]"
+                    className="w-full cursor-pointer accent-brand"
                   />
 
                   <div className="grid grid-cols-2 gap-2 pt-0.5">
@@ -952,15 +983,15 @@ export function PopupApp() {
                         className={cn(
                           'flex cursor-pointer items-center gap-2 rounded-xl border px-2.5 py-2 text-[11px] font-medium transition-all duration-150 active:scale-95',
                           checked
-                            ? 'border-brand/45 bg-brand/10 text-ink'
-                            : 'border-line bg-elevated/70 text-muted hover:text-ink'
+                            ? 'border-brand/45 bg-brand/15 text-ink'
+                            : 'border-line bg-elevated/75 text-muted hover:text-ink'
                         )}
                       >
                         <input
                           type="checkbox"
                           checked={checked}
                           onChange={(e) => setter(e.target.checked)}
-                          className="accent-[var(--lc-brand)]"
+                          className="accent-brand"
                         />
                         <span className="truncate">{label}</span>
                       </label>
@@ -974,7 +1005,7 @@ export function PopupApp() {
       )}
 
       {/* Anchored Bottom Status Bar */}
-      <footer className="relative z-10 flex h-7.5 shrink-0 items-center justify-between border-t border-line/70 bg-surface/90 px-4 text-[10px] text-muted">
+      <footer className="relative z-10 flex h-7.5 shrink-0 items-center justify-between border-t border-line/70 bg-surface/85 px-4 text-[10px] text-muted backdrop-blur-md">
         <span className="flex items-center gap-1">
           <ShieldCheck className="h-3 w-3 text-success" />
           AES-256-GCM · Zero-Knowledge
@@ -995,7 +1026,7 @@ export function PopupApp() {
   );
 }
 
-/* Vault Item Card — Passwords stay strictly hidden (copy & autofill only) */
+/* Vault Item Card — Passwords & Recovery Codes stay strictly hidden (copy & autofill only) */
 function VaultLoginCard({
   item,
   index,
@@ -1014,12 +1045,13 @@ function VaultLoginCard({
   if (item.payload.type !== 'login') return null;
   const login = item.payload.login;
   const initial = (item.payload.name.trim()[0] ?? '?').toUpperCase();
+  const recoveryCodes = (login.recoveryCodes ?? []).filter((c) => c.trim().length > 0);
 
   return (
     <div
       style={{ animationDelay: `${Math.min(index * 45, 270)}ms` }}
       className={cn(
-        'group rounded-2xl border bg-surface/95 p-2.5 transition-all duration-200 hover:-translate-y-0.5 hover:bg-elevated/90 ext-card-enter',
+        'group rounded-2xl border bg-surface/80 p-2.5 backdrop-blur-xs transition-all duration-200 hover:-translate-y-0.5 hover:bg-elevated/90 ext-card-enter',
         highlighted
           ? 'border-brand/60 shadow-[inset_3px_0_0_var(--lc-brand)]'
           : 'border-line/90 hover:border-brand/35'
@@ -1032,7 +1064,7 @@ function VaultLoginCard({
             className={cn(
               'flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border text-xs font-bold',
               highlighted
-                ? 'border-brand/40 bg-gradient-to-br from-brand/30 to-aqua-500/15 text-brand'
+                ? 'border-brand/40 bg-linear-to-br from-brand/30 to-aqua-500/15 text-brand'
                 : 'border-line bg-elevated text-ink'
             )}
           >
@@ -1093,6 +1125,35 @@ function VaultLoginCard({
           </button>
         </div>
       </div>
+
+      {/* Optional 2FA Recovery Codes Quick-Copy Strip */}
+      {recoveryCodes.length > 0 && (
+        <div className="mt-2 flex items-center justify-between border-t border-line/60 pt-1.5 text-[10px]">
+          <span className="font-medium text-muted">
+            2FA Recovery Codes ({recoveryCodes.length})
+          </span>
+          <button
+            type="button"
+            onClick={() =>
+              void onCopy(recoveryCodes.join('\n'), `${item.id}-rc`, true)
+            }
+            title="Copy all recovery codes (auto-clears in 30s)"
+            className="inline-flex items-center gap-1 rounded-md border border-line bg-elevated/90 px-2 py-0.5 font-medium text-ink transition hover:border-brand/50 hover:bg-raised active:scale-95"
+          >
+            {copiedId === `${item.id}-rc` ? (
+              <>
+                <Check className="h-3 w-3 text-success ext-pop-icon" />
+                <span className="text-success">Copied</span>
+              </>
+            ) : (
+              <>
+                <Copy className="h-3 w-3 text-brand" />
+                <span>Copy codes</span>
+              </>
+            )}
+          </button>
+        </div>
+      )}
     </div>
   );
 }

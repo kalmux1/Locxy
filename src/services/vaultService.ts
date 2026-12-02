@@ -517,11 +517,20 @@ export function itemTypeOf(item: DecryptedVaultItem): ItemType {
 export async function createLoginFromExtension(
   userId: string,
   vaultKey: CryptoKey,
-  input: { name: string; url: string; username: string; password: string }
+  input: {
+    name: string;
+    url: string;
+    username: string;
+    password: string;
+    recoveryCodes?: string[];
+  }
 ): Promise<string> {
   const id = crypto.randomUUID();
   const now = Date.now();
   const cleanUrl = input.url.trim();
+  const cleanCodes = (input.recoveryCodes ?? [])
+    .map((c) => c.trim())
+    .filter(Boolean);
 
   const payload: VaultItemPayload = {
     type: 'login',
@@ -534,7 +543,7 @@ export async function createLoginFromExtension(
       password: input.password,
       uris: cleanUrl ? [{ uri: cleanUrl, match: 'domain' }] : [],
       totp: '',
-      recoveryCodes: [],
+      recoveryCodes: cleanCodes,
       passwordRevisionDate: now
     }
   };

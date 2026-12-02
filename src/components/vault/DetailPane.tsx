@@ -273,7 +273,7 @@ export function DetailPane() {
               <h3 className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-muted">
                 Notes
               </h3>
-              <pre className="whitespace-pre-wrap break-words font-sans text-sm text-ink">
+              <pre className="whitespace-pre-wrap wrap-break-word font-sans text-sm text-ink">
                 {item.payload.notes}
               </pre>
             </section>
