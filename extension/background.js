@@ -5,8 +5,9 @@ chrome.runtime.onInstalled.addListener(() => {
 });
 
 function scheduleAutoLock(minutes = 15) {
+  const safeMinutes = Math.max(1, Math.min(60, Number(minutes) || 15));
   chrome.alarms.clear(AUTO_LOCK_ALARM, () => {
-    chrome.alarms.create(AUTO_LOCK_ALARM, { delayInMinutes: minutes });
+    chrome.alarms.create(AUTO_LOCK_ALARM, { delayInMinutes: safeMinutes });
   });
 }
 
@@ -18,9 +19,14 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 
 chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
   if (request.action === 'resetAutoLock') {
-    scheduleAutoLock(15);
+    scheduleAutoLock(request.minutes ?? 15);
     sendResponse({ ok: true });
     return;
+  }
+
+  if (request.action === 'clearAutoLock') {
+    chrome.alarms.clear(AUTO_LOCK_ALARM, () => sendResponse({ ok: true }));
+    return true;
   }
 
   if (request.action === 'triggerAutofill') {

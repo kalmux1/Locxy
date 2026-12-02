@@ -51,8 +51,8 @@ export function LockView() {
       <div className="h-4 shrink-0" aria-hidden />
 
       <main className="mx-auto my-auto w-full max-w-sm py-8 animate-rise">
-        <div className="mb-8 text-center">
-          <Logo size="lg" className="mx-auto animate-float" />
+        <div className="mb-8 flex flex-col items-center text-center">
+          <Logo size="lg" animated />
           <h1 className="mt-6 text-2xl font-semibold tracking-tight text-ink">
             Vault locked
           </h1>

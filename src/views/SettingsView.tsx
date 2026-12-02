@@ -1,4 +1,4 @@
-import { Download, ExternalLink, Upload } from 'lucide-react';
+import { Download, ExternalLink, Lock, Upload } from 'lucide-react';
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
 import { confirmAction } from '@/store/useConfirmStore';
 import { changeMasterPassword, signOut } from '@/services/authService';
@@ -7,6 +7,8 @@ import {
   buildPortableJsonExport,
   importBitwardenJson,
   importChromeCsv,
+  importLocxyEncryptedBackup,
+  isLocxyEncryptedBackup,
   triggerJsonDownload
 } from '@/services/importExportService';
 import { useTheme } from '@/hooks/useTheme';
@@ -15,6 +17,7 @@ import { useVaultStore } from '@/store/useVaultStore';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Logo } from '@/components/ui/Logo';
+import { Modal } from '@/components/ui/Modal';
 import { cn } from '@/lib/utils';
 import type { AutoLockMinutes, ThemeMode } from '@/types/vault';
 
@@ -75,6 +78,16 @@ export function SettingsView() {
   const [importing, setImporting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // Encrypted backup export modal state
+  const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [exportPassword, setExportPassword] = useState('');
+  const [exportConfirm, setExportConfirm] = useState('');
+  const [exporting, setExporting] = useState(false);
+
+  // Encrypted backup restore modal state
+  const [pendingBackupJson, setPendingBackupJson] = useState<string | null>(null);
+  const [restorePassword, setRestorePassword] = useState('');
+
   useEffect(() => {
     if (pwSuccess && (oldPw || newPw || confirmPw)) setPwSuccess(false);
   }, [oldPw, newPw, confirmPw, pwSuccess]);
@@ -119,6 +132,13 @@ export function SettingsView() {
     setImporting(true);
     try {
       const text = await file.text();
+      if (isLocxyEncryptedBackup(text)) {
+        setPendingBackupJson(text);
+        setRestorePassword('');
+        setImporting(false);
+        return;
+      }
+
       const isJson = file.name.toLowerCase().endsWith('.json') || text.trim().startsWith('{');
       const summary = isJson
         ? await importBitwardenJson(userId, vaultKey, text, folders)
@@ -134,15 +154,55 @@ export function SettingsView() {
     }
   };
 
-  const handleEncryptedExport = async () => {
-    if (!vaultKey) return;
+  const handleRestoreEncryptedBackup = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!pendingBackupJson || !userId || !vaultKey) return;
+
+    setImporting(true);
     try {
-      const content = await buildEncryptedBackupExport(vaultKey, items, folders);
+      const summary = await importLocxyEncryptedBackup(
+        userId,
+        vaultKey,
+        pendingBackupJson,
+        restorePassword,
+        folders
+      );
+      setPendingBackupJson(null);
+      setRestorePassword('');
+      toast.success(
+        `Restored ${summary.importedItems} items${summary.importedFolders ? ` and ${summary.importedFolders} folders` : ''}`
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not decrypt backup');
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const handleEncryptedExport = async (e: FormEvent) => {
+    e.preventDefault();
+    if (exportPassword.length < 8) {
+      toast.error('Backup password must be at least 8 characters');
+      return;
+    }
+    if (exportPassword !== exportConfirm) {
+      toast.error('Backup passwords do not match');
+      return;
+    }
+
+    setExporting(true);
+    try {
+      const content = await buildEncryptedBackupExport(exportPassword, items, folders);
       const stamp = new Date().toISOString().slice(0, 10);
       triggerJsonDownload(`locxy-encrypted-backup-${stamp}.json`, content);
+      setExportModalOpen(false);
+      setExportPassword('');
+      setExportConfirm('');
       toast.success('Encrypted vault backup downloaded');
-    } catch {
-      toast.error('Could not generate encrypted export');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not generate encrypted export');
+    } finally {
+      setExporting(false);
     }
   };
 
@@ -222,7 +282,7 @@ export function SettingsView() {
         <Section title="Import & export">
           <Row
             label="Import vault"
-            description="Supports Bitwarden JSON and Chrome / Edge / Brave CSV. Encrypted locally before upload."
+            description="Supports Locxy Encrypted Backups, Bitwarden JSON, and Chrome / Edge / Brave CSV."
           >
             <>
               <input
@@ -245,9 +305,16 @@ export function SettingsView() {
 
           <Row
             label="Encrypted backup"
-            description="Downloads an AES-256-GCM encrypted JSON snapshot of your active vault."
+            description="Downloads an Argon2id + AES-256-GCM passphrase-encrypted snapshot portable across accounts."
           >
-            <Button variant="secondary" onClick={() => void handleEncryptedExport()}>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setExportPassword('');
+                setExportConfirm('');
+                setExportModalOpen(true);
+              }}
+            >
               <Download className="h-4 w-4" />
               Export encrypted
             </Button>
@@ -364,6 +431,104 @@ export function SettingsView() {
           </Row>
         </Section>
       </div>
+
+      {/* Encrypted Backup Export Modal */}
+      <Modal
+        open={exportModalOpen}
+        onClose={() => setExportModalOpen(false)}
+        title="Encrypt & export vault backup"
+        size="sm"
+        footer={
+          <>
+            <Button
+              variant="ghost"
+              onClick={() => setExportModalOpen(false)}
+              disabled={exporting}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              form="export-backup-form"
+              variant="primary"
+              loading={exporting}
+              disabled={exportPassword.length < 8 || exportPassword !== exportConfirm}
+            >
+              <Lock className="h-4 w-4" />
+              Download backup
+            </Button>
+          </>
+        }
+      >
+        <form id="export-backup-form" onSubmit={handleEncryptedExport} className="space-y-3">
+          <p className="text-xs leading-relaxed text-muted">
+            Choose a dedicated backup password (min 8 characters). This password is required to restore the backup on any account.
+          </p>
+          <Input
+            label="Backup password"
+            type="password"
+            value={exportPassword}
+            onChange={(e) => setExportPassword(e.target.value)}
+            placeholder="At least 8 characters"
+            autoFocus
+            required
+          />
+          <Input
+            label="Confirm backup password"
+            type="password"
+            value={exportConfirm}
+            onChange={(e) => setExportConfirm(e.target.value)}
+            required
+          />
+        </form>
+      </Modal>
+
+      {/* Encrypted Backup Restore Modal */}
+      <Modal
+        open={pendingBackupJson !== null}
+        onClose={() => {
+          setPendingBackupJson(null);
+          setRestorePassword('');
+        }}
+        title="Restore encrypted Locxy backup"
+        size="sm"
+        footer={
+          <>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setPendingBackupJson(null);
+                setRestorePassword('');
+              }}
+              disabled={importing}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              form="restore-backup-form"
+              variant="primary"
+              loading={importing}
+            >
+              Decrypt & restore
+            </Button>
+          </>
+        }
+      >
+        <form id="restore-backup-form" onSubmit={handleRestoreEncryptedBackup} className="space-y-3">
+          <p className="text-xs leading-relaxed text-muted">
+            Enter the backup password used when this Locxy backup file was created.
+          </p>
+          <Input
+            label="Backup password"
+            type="password"
+            value={restorePassword}
+            onChange={(e) => setRestorePassword(e.target.value)}
+            autoFocus
+            required
+          />
+        </form>
+      </Modal>
     </div>
   );
 }

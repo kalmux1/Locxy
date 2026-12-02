@@ -6,6 +6,7 @@ import type { CardItemPayload, DecryptedVaultItem } from '@/types/vault';
 
 interface Props {
   item: DecryptedVaultItem & { payload: CardItemPayload };
+  onRequestUnlock?: (reason: string) => Promise<boolean>;
 }
 
 function formatNumber(n: string): string {
@@ -13,11 +14,16 @@ function formatNumber(n: string): string {
   return digits.replace(/(.{4})/g, '$1 ').trim();
 }
 
-export function CardDetail({ item }: Props) {
+export function CardDetail({ item, onRequestUnlock }: Props) {
   const { card } = item.payload;
   const [revealNumber, setRevealNumber] = useState(false);
   const [revealCvv, setRevealCvv] = useState(false);
   const maskedNumber = `•••• •••• •••• ${card.number.slice(-4) || '••••'}`;
+
+  const authorize = async (reason: string): Promise<boolean> => {
+    if (!onRequestUnlock) return true;
+    return onRequestUnlock(reason);
+  };
 
   return (
     <section className="rounded-lg border border-line bg-surface p-4">
@@ -36,12 +42,24 @@ export function CardDetail({ item }: Props) {
             </span>
             <button
               type="button"
-              onClick={() => setRevealNumber((v) => !v)}
+              onClick={async () => {
+                if (revealNumber) {
+                  setRevealNumber(false);
+                  return;
+                }
+                if (await authorize('reveal card number')) setRevealNumber(true);
+              }}
               className="text-xs text-brand hover:underline"
             >
               {revealNumber ? 'Hide' : 'Show'}
             </button>
-            {card.number && <CopyButton value={card.number} label="Card number" />}
+            {card.number && (
+              <CopyButton
+                value={card.number}
+                label="Card number"
+                onBeforeCopy={() => authorize('copy card number')}
+              />
+            )}
           </div>
         </div>
 
@@ -58,12 +76,24 @@ export function CardDetail({ item }: Props) {
               <span className="font-mono text-sm text-ink">{revealCvv ? card.code : '•••'}</span>
               <button
                 type="button"
-                onClick={() => setRevealCvv((v) => !v)}
+                onClick={async () => {
+                  if (revealCvv) {
+                    setRevealCvv(false);
+                    return;
+                  }
+                  if (await authorize('reveal CVV')) setRevealCvv(true);
+                }}
                 className="text-xs text-brand hover:underline"
               >
                 {revealCvv ? 'Hide' : 'Show'}
               </button>
-              {card.code && <CopyButton value={card.code} label="CVV" />}
+              {card.code && (
+                <CopyButton
+                  value={card.code}
+                  label="CVV"
+                  onBeforeCopy={() => authorize('copy CVV')}
+                />
+              )}
             </div>
           </div>
         </div>

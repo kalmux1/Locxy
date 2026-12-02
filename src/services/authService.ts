@@ -76,10 +76,14 @@ function mapAuthError(err: unknown): Error {
 }
 
 /* ================================================================== *
- *  Sign in (supports first-time bootstrap for Firebase-created users)
+ *  Sign in (explicit opt-in required for first-time account activation)
  * ================================================================== */
 
-export async function signIn(email: string, masterPassword: string): Promise<AuthSession> {
+export async function signIn(
+  email: string,
+  masterPassword: string,
+  firstTimeActivation: boolean = false
+): Promise<AuthSession> {
   const normalizedEmail = email.trim().toLowerCase();
   if (!normalizedEmail || !normalizedEmail.includes('@')) {
     throw new Error('Please enter a valid email address');
@@ -88,18 +92,22 @@ export async function signIn(email: string, masterPassword: string): Promise<Aut
     throw new Error('Please enter your master password');
   }
 
-  const credentials = await fetchCredentials(normalizedEmail);
+  let credentials: { salt: string; kdf: KdfParams } | null;
+  try {
+    credentials = await fetchCredentials(normalizedEmail);
+  } catch (err) {
+    throw mapAuthError(err);
+  }
 
-  // First-time login for an account provisioned in Firebase Console:
-  // 1. Authenticate using the initial password set in Firebase Auth.
-  // 2. Derive zero-knowledge MasterKey & AuthHash client-side.
-  // 3. Rotate Firebase Auth password to AuthHash so raw password is never stored.
-  // 4. Write wrapped VaultKey & KDF metadata to Firestore.
   if (!credentials) {
-    if (masterPassword.length < 12) {
+    if (!firstTimeActivation) {
       throw new Error(
-        'Incorrect credentials, or initial master password must be at least 12 characters.'
+        'Incorrect credentials, or this account needs first-time activation. Enable "First-time account activation" if signing in with your initial setup password.'
       );
+    }
+
+    if (masterPassword.length < 12) {
+      throw new Error('Initial master password must be at least 12 characters.');
     }
 
     let user: User;
@@ -119,20 +127,11 @@ export async function signIn(email: string, masterPassword: string): Promise<Aut
       kdf
     );
 
-    let vaultKeyExtractable: CryptoKey | null = null;
-    let wrapped: EncryptedBlob;
-    try {
-      vaultKeyExtractable = await cryptoEngine.generateVaultKey();
-      wrapped = await cryptoEngine.wrapVaultKey(vaultKeyExtractable, masterKey);
-    } finally {
-      vaultKeyExtractable = null;
-    }
-
-    try {
-      await updatePassword(user, authHash);
-    } catch (err) {
-      throw mapAuthError(err);
-    }
+    const vaultKeyExtractable = await cryptoEngine.generateVaultKey();
+    const wrapped: EncryptedBlob = await cryptoEngine.wrapVaultKey(
+      vaultKeyExtractable,
+      masterKey
+    );
 
     const nowMs = now();
     const emailHash = await emailToDocId(normalizedEmail);
@@ -144,6 +143,12 @@ export async function signIn(email: string, masterPassword: string): Promise<Aut
       createdAt: nowMs,
       updatedAt: nowMs
     };
+
+    try {
+      await updatePassword(user, authHash);
+    } catch (err) {
+      throw mapAuthError(err);
+    }
 
     await setDoc(doc(db, 'credentials', emailHash), {
       salt,
@@ -159,7 +164,13 @@ export async function signIn(email: string, masterPassword: string): Promise<Aut
     return { user, masterKey, vaultKey, authHash, profile };
   }
 
-  // Standard zero-knowledge sign-in for initialized accounts
+  if (firstTimeActivation) {
+    throw new Error(
+      'This account is already activated. Uncheck "First-time account activation" and sign in normally.'
+    );
+  }
+
+  // Standard zero-knowledge sign-in: raw masterPassword never leaves the client
   const { masterKey, authHash } = await cryptoEngine.deriveSessionKeys(
     masterPassword,
     credentials.salt,
@@ -176,14 +187,11 @@ export async function signIn(email: string, masterPassword: string): Promise<Aut
 
   let profile = await fetchProfile(user.uid);
   if (!profile) {
-    let vaultKeyExtractable: CryptoKey | null = null;
-    let wrapped: EncryptedBlob;
-    try {
-      vaultKeyExtractable = await cryptoEngine.generateVaultKey();
-      wrapped = await cryptoEngine.wrapVaultKey(vaultKeyExtractable, masterKey);
-    } finally {
-      vaultKeyExtractable = null;
-    }
+    const vaultKeyExtractable = await cryptoEngine.generateVaultKey();
+    const wrapped: EncryptedBlob = await cryptoEngine.wrapVaultKey(
+      vaultKeyExtractable,
+      masterKey
+    );
 
     const nowMs = now();
     profile = {

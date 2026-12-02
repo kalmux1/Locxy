@@ -13,7 +13,11 @@ interface BucketEntry {
   name: string;
 }
 
-const hibpPrefixCache: Record<string, HibpSuffixCounts> = {};
+const hibpPrefixCache = new Map<string, HibpSuffixCounts>();
+
+export function clearHealthCache(): void {
+  hibpPrefixCache.clear();
+}
 
 function evaluatePasswordStrength(password: string): { isWeak: boolean; reason: string } {
   if (!password) {
@@ -60,7 +64,7 @@ async function queryHibpPrefix(
   prefix: string,
   signal?: AbortSignal
 ): Promise<HibpSuffixCounts> {
-  const cached = hibpPrefixCache[prefix];
+  const cached = hibpPrefixCache.get(prefix);
   if (cached) return cached;
 
   const res = await fetch(`https://api.pwnedpasswords.com/range/${prefix}`, {
@@ -88,7 +92,7 @@ async function queryHibpPrefix(
     }
   }
 
-  hibpPrefixCache[prefix] = suffixMap;
+  hibpPrefixCache.set(prefix, suffixMap);
   return suffixMap;
 }
 

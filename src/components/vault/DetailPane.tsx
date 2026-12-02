@@ -1,9 +1,12 @@
 import {
   ArrowLeft,
   CreditCard,
+  Eye,
+  EyeOff,
   FileText,
   Folder as FolderIcon,
   Key,
+  Lock,
   Pencil,
   Plus,
   RotateCcw,
@@ -13,9 +16,14 @@ import {
   Trash2,
   X
 } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 
+import { Button } from '@/components/ui/Button';
+import { Input } from '@/components/ui/Input';
 import { Logo } from '@/components/ui/Logo';
+import { Modal } from '@/components/ui/Modal';
 import { cn } from '@/lib/utils';
+import { unlock } from '@/services/authService';
 import { confirmAction } from '@/store/useConfirmStore';
 import { useVaultStore } from '@/store/useVaultStore';
 import { useModalStore } from '@/store/useModalStore';
@@ -26,6 +34,7 @@ import {
   setFavorite
 } from '@/services/vaultService';
 import { toast } from '@/store/useToastStore';
+import { CopyButton } from './CopyButton';
 import { ItemIcon } from './ItemIcon';
 import { LoginDetail } from './detail/LoginDetail';
 import { CardDetail } from './detail/CardDetail';
@@ -50,7 +59,66 @@ export function DetailPane() {
   const openEdit = useModalStore((s) => s.openEditItem);
   const openCreate = useModalStore((s) => s.openCreateItem);
 
+  const [verifiedItemId, setVerifiedItemId] = useState<string | null>(null);
+  const [revealedCustomFields, setRevealedCustomFields] = useState<Record<number, boolean>>({});
+  const [repromptOpen, setRepromptOpen] = useState(false);
+  const [repromptReason, setRepromptReason] = useState('');
+  const [repromptPassword, setRepromptPassword] = useState('');
+  const [repromptError, setRepromptError] = useState<string | null>(null);
+  const [repromptLoading, setRepromptLoading] = useState(false);
+  const repromptResolverRef = useRef<((ok: boolean) => void) | null>(null);
+
+  useEffect(() => {
+    setVerifiedItemId(null);
+    setRevealedCustomFields({});
+  }, [selectedId]);
+
   const item = selectedId ? items.find((i) => i.id === selectedId) ?? null : null;
+
+  const requestReprompt = useCallback(
+    (reason: string): Promise<boolean> => {
+      if (!item || item.payload.reprompt !== 1 || verifiedItemId === item.id) {
+        return Promise.resolve(true);
+      }
+      if (repromptResolverRef.current) {
+        repromptResolverRef.current(false);
+      }
+      setRepromptReason(reason);
+      setRepromptPassword('');
+      setRepromptError(null);
+      setRepromptOpen(true);
+
+      return new Promise<boolean>((resolve) => {
+        repromptResolverRef.current = resolve;
+      });
+    },
+    [item, verifiedItemId]
+  );
+
+  const closeReprompt = (ok: boolean) => {
+    setRepromptOpen(false);
+    setRepromptPassword('');
+    setRepromptError(null);
+    const resolve = repromptResolverRef.current;
+    repromptResolverRef.current = null;
+    resolve?.(ok);
+  };
+
+  const handleRepromptSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!item) return;
+    setRepromptLoading(true);
+    setRepromptError(null);
+    try {
+      await unlock(repromptPassword);
+      setVerifiedItemId(item.id);
+      closeReprompt(true);
+    } catch (err) {
+      setRepromptError(err instanceof Error ? err.message : 'Incorrect master password');
+    } finally {
+      setRepromptLoading(false);
+    }
+  };
 
   if (!item || !userId) {
     const activeCount = items.filter((i) => i.deletedAt === null).length;
@@ -126,7 +194,13 @@ export function DetailPane() {
     }
   };
 
+  const handleEdit = async () => {
+    if (!(await requestReprompt('edit this protected item'))) return;
+    openEdit(item.id, item.type);
+  };
+
   const handleTrash = async () => {
+    if (!(await requestReprompt('move this protected item to trash'))) return;
     try {
       await moveToTrash(userId, item.id);
       setSelectedId(null);
@@ -178,9 +252,20 @@ export function DetailPane() {
 
         <ItemIcon type={item.type} size="sm" />
         <div className="min-w-0 flex-1">
-          <h1 className="truncate text-sm font-semibold text-ink">
-            {item.payload.name || '(No name)'}
-          </h1>
+          <div className="flex items-center gap-1.5">
+            <h1 className="truncate text-sm font-semibold text-ink">
+              {item.payload.name || '(No name)'}
+            </h1>
+            {item.payload.reprompt === 1 && (
+              <span
+                title="Master password re-prompt enabled"
+                className="inline-flex items-center gap-0.5 rounded bg-brand/15 px-1.5 py-0.5 text-[10px] font-medium text-brand"
+              >
+                <Lock className="h-2.5 w-2.5" aria-hidden />
+                Protected
+              </span>
+            )}
+          </div>
           {folder && (
             <p className="flex items-center gap-1 truncate text-[11px] text-muted">
               <FolderIcon className="h-3 w-3" aria-hidden /> {folder.name}
@@ -203,7 +288,7 @@ export function DetailPane() {
             </button>
             <button
               type="button"
-              onClick={() => openEdit(item.id, item.type)}
+              onClick={() => void handleEdit()}
               aria-label="Edit item"
               className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted transition hover:bg-elevated hover:text-ink"
             >
@@ -211,7 +296,7 @@ export function DetailPane() {
             </button>
             <button
               type="button"
-              onClick={handleTrash}
+              onClick={() => void handleTrash()}
               aria-label="Move to trash"
               className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted transition hover:bg-danger/10 hover:text-danger"
             >
@@ -244,11 +329,17 @@ export function DetailPane() {
 
       <div className="min-h-0 flex-1 overflow-y-auto bg-vault-grid scrollbar-thin">
         <div className="mx-auto max-w-2xl space-y-4 px-3 py-4 animate-rise md:px-6 md:py-6">
-          {item.payload.type === 'login' && <LoginDetail item={item as never} />}
-          {item.payload.type === 'card' && <CardDetail item={item as never} />}
+          {item.payload.type === 'login' && (
+            <LoginDetail item={item as never} onRequestUnlock={requestReprompt} />
+          )}
+          {item.payload.type === 'card' && (
+            <CardDetail item={item as never} onRequestUnlock={requestReprompt} />
+          )}
           {item.payload.type === 'identity' && <IdentityDetail item={item as never} />}
           {item.payload.type === 'note' && <NoteDetail item={item as never} />}
-          {item.payload.type === 'sshKey' && <SshKeyDetail item={item as never} />}
+          {item.payload.type === 'sshKey' && (
+            <SshKeyDetail item={item as never} onRequestUnlock={requestReprompt} />
+          )}
 
           {item.payload.customFields.length > 0 && (
             <section className="rounded-xl border border-line card-surface p-4">
@@ -256,14 +347,59 @@ export function DetailPane() {
                 Custom fields
               </h3>
               <div className="space-y-2">
-                {item.payload.customFields.map((cf, i) => (
-                  <div key={i} className="flex items-center gap-2 text-sm">
-                    <span className="w-1/3 shrink-0 truncate text-xs text-muted">{cf.name}</span>
-                    <span className="min-w-0 flex-1 truncate text-ink">
-                      {cf.type === 'boolean' ? (cf.value === 'true' ? 'Yes' : 'No') : cf.value}
-                    </span>
-                  </div>
-                ))}
+                {item.payload.customFields.map((cf, i) => {
+                  const isHidden = cf.type === 'hidden';
+                  const isRevealed = Boolean(revealedCustomFields[i]);
+                  const displayValue =
+                    cf.type === 'boolean'
+                      ? cf.value === 'true'
+                        ? 'Yes'
+                        : 'No'
+                      : isHidden && !isRevealed
+                        ? '•'.repeat(12)
+                        : cf.value;
+
+                  return (
+                    <div key={i} className="flex items-center gap-2 text-sm">
+                      <span className="w-1/3 shrink-0 truncate text-xs text-muted">{cf.name}</span>
+                      <span
+                        className={cn(
+                          'min-w-0 flex-1 truncate text-ink',
+                          isHidden && 'font-mono'
+                        )}
+                      >
+                        {displayValue}
+                      </span>
+                      {isHidden && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (isRevealed) {
+                              setRevealedCustomFields((prev) => ({ ...prev, [i]: false }));
+                              return;
+                            }
+                            if (await requestReprompt(`reveal "${cf.name}"`)) {
+                              setRevealedCustomFields((prev) => ({ ...prev, [i]: true }));
+                            }
+                          }}
+                          aria-label={isRevealed ? 'Hide field' : 'Show field'}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded text-muted hover:bg-elevated hover:text-ink"
+                        >
+                          {isRevealed ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        </button>
+                      )}
+                      {cf.type !== 'boolean' && cf.value && (
+                        <CopyButton
+                          value={cf.value}
+                          label={cf.name || 'Custom field'}
+                          onBeforeCopy={
+                            isHidden ? () => requestReprompt(`copy "${cf.name}"`) : undefined
+                          }
+                        />
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             </section>
           )}
@@ -289,6 +425,49 @@ export function DetailPane() {
           </section>
         </div>
       </div>
+
+      {/* Master Password Re-Prompt Modal */}
+      <Modal
+        open={repromptOpen}
+        onClose={() => closeReprompt(false)}
+        title="Master password verification"
+        size="sm"
+        footer={
+          <>
+            <Button
+              variant="ghost"
+              onClick={() => closeReprompt(false)}
+              disabled={repromptLoading}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              form="reprompt-verify-form"
+              variant="primary"
+              loading={repromptLoading}
+              disabled={!repromptPassword}
+            >
+              Verify
+            </Button>
+          </>
+        }
+      >
+        <form id="reprompt-verify-form" onSubmit={handleRepromptSubmit} className="space-y-3">
+          <p className="text-xs leading-relaxed text-muted">
+            Enter your master password to <strong className="text-ink">{repromptReason}</strong>.
+          </p>
+          <Input
+            label="Master password"
+            type="password"
+            value={repromptPassword}
+            onChange={(e) => setRepromptPassword(e.target.value)}
+            autoFocus
+            required
+          />
+          {repromptError && <p className="text-xs text-danger">{repromptError}</p>}
+        </form>
+      </Modal>
     </div>
   );
 }

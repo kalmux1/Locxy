@@ -1,12 +1,14 @@
 import { cryptoEngine } from '@/crypto/engine';
 import { createFolder, createItem, type VaultItemPayloadInput } from '@/services/vaultService';
-import type {
-  CardBrand,
-  CustomField,
-  DecryptedFolder,
-  DecryptedVaultItem,
-  ItemType,
-  LoginUri
+import {
+  DEFAULT_KDF_PARAMS,
+  type CardBrand,
+  type CustomField,
+  type DecryptedFolder,
+  type DecryptedVaultItem,
+  type ItemType,
+  type KdfParams,
+  type LoginUri
 } from '@/types/vault';
 
 export interface ImportSummary {
@@ -124,6 +126,7 @@ export async function importChromeCsv(
           username,
           password,
           totp: '',
+          recoveryCodes: [],
           uris,
           passwordRevisionDate: null
         }
@@ -234,6 +237,9 @@ export async function importBitwardenJson(
             }))
             .filter((u) => u.uri.length > 0)
         : [];
+      const recoveryCodes = Array.isArray(login.recoveryCodes)
+        ? login.recoveryCodes.map((c) => String(c).trim()).filter(Boolean)
+        : [];
 
       payload = {
         type: 'login',
@@ -245,6 +251,7 @@ export async function importBitwardenJson(
           username: String(login.username ?? ''),
           password: String(login.password ?? ''),
           totp: String(login.totp ?? ''),
+          recoveryCodes,
           uris,
           passwordRevisionDate: null
         }
@@ -302,7 +309,7 @@ export async function importBitwardenJson(
           state: String(idn.state ?? ''),
           postalCode: String(idn.postalCode ?? ''),
           country: String(idn.country ?? ''),
-          birthDate: ''
+          birthDate: String(idn.birthDate ?? '')
         }
       };
     } else if (bwType === 5) {
@@ -340,7 +347,133 @@ export async function importBitwardenJson(
 }
 
 /* ================================================================== *
- *  Export (Encrypted Backup & Bitwarden-compatible JSON)
+ *  Locxy Encrypted Backup (Passphrase-wrapped Argon2id + AES-256-GCM)
+ * ================================================================== */
+
+export function isLocxyEncryptedBackup(jsonText: string): boolean {
+  try {
+    const parsed = JSON.parse(jsonText) as { format?: unknown };
+    return parsed?.format === 'locxy-encrypted-backup';
+  } catch {
+    return false;
+  }
+}
+
+export async function buildEncryptedBackupExport(
+  backupPassword: string,
+  items: readonly DecryptedVaultItem[],
+  folders: readonly DecryptedFolder[]
+): Promise<string> {
+  if (backupPassword.length < 8) {
+    throw new Error('Backup password must be at least 8 characters');
+  }
+
+  const plaintextJson = buildPortableJsonExport(items, folders);
+  const salt = cryptoEngine.generateSalt(16);
+  const kdf: KdfParams = { ...DEFAULT_KDF_PARAMS };
+  const { masterKey } = await cryptoEngine.deriveSessionKeys(backupPassword, salt, kdf);
+
+  const backupKey = await cryptoEngine.generateVaultKey();
+  const wrappedKey = await cryptoEngine.wrapVaultKey(backupKey, masterKey);
+  const encrypted = await cryptoEngine.encryptJson(backupKey, JSON.parse(plaintextJson));
+
+  return JSON.stringify(
+    {
+      format: 'locxy-encrypted-backup',
+      version: 2,
+      cipher: 'AES-256-GCM',
+      kdf,
+      salt,
+      wrappedKey: wrappedKey.ciphertext,
+      wrappedKeyIv: wrappedKey.iv,
+      iv: encrypted.iv,
+      ciphertext: encrypted.ciphertext,
+      exportedAt: new Date().toISOString()
+    },
+    null,
+    2
+  );
+}
+
+export async function importLocxyEncryptedBackup(
+  userId: string,
+  vaultKey: CryptoKey,
+  jsonText: string,
+  backupPassword: string,
+  existingFolders: readonly DecryptedFolder[]
+): Promise<ImportSummary> {
+  let parsed: {
+    format?: unknown;
+    version?: number;
+    kdf?: KdfParams;
+    salt?: string;
+    wrappedKey?: string;
+    wrappedKeyIv?: string;
+    iv?: string;
+    ciphertext?: string;
+  };
+
+  try {
+    parsed = JSON.parse(jsonText);
+  } catch {
+    throw new Error('Invalid backup JSON file');
+  }
+
+  if (parsed.format !== 'locxy-encrypted-backup' || !parsed.iv || !parsed.ciphertext) {
+    throw new Error('Corrupted or unrecognized Locxy encrypted backup file');
+  }
+
+  let decryptedObj: unknown;
+
+  if (parsed.version === 2) {
+    if (!backupPassword) {
+      throw new Error('Backup password is required');
+    }
+    if (!parsed.salt || !parsed.kdf || !parsed.wrappedKey || !parsed.wrappedKeyIv) {
+      throw new Error('Backup file is missing key derivation metadata');
+    }
+
+    try {
+      const { masterKey } = await cryptoEngine.deriveSessionKeys(
+        backupPassword,
+        parsed.salt,
+        parsed.kdf
+      );
+      const backupKey = await cryptoEngine.unwrapVaultKey(
+        { ciphertext: parsed.wrappedKey, iv: parsed.wrappedKeyIv },
+        masterKey
+      );
+      decryptedObj = await cryptoEngine.decryptJson(backupKey, {
+        iv: parsed.iv,
+        ciphertext: parsed.ciphertext
+      });
+    } catch {
+      throw new Error('Incorrect backup password or corrupted backup file');
+    }
+  } else {
+    // Legacy v1 backups encrypted directly with the account's VaultKey
+    try {
+      decryptedObj = await cryptoEngine.decryptJson(vaultKey, {
+        iv: parsed.iv,
+        ciphertext: parsed.ciphertext
+      });
+    } catch {
+      throw new Error(
+        'Could not decrypt legacy v1 backup — it was encrypted with a different account VaultKey.'
+      );
+    }
+  }
+
+  return importBitwardenJson(
+    userId,
+    vaultKey,
+    JSON.stringify(decryptedObj),
+    existingFolders
+  );
+}
+
+/* ================================================================== *
+ *  Portable JSON Export (Bitwarden-compatible)
  * ================================================================== */
 
 const BW_TYPE_NUM: Record<ItemType, number> = {
@@ -388,28 +521,6 @@ export function buildPortableJsonExport(
   };
 
   return JSON.stringify(exportObj, null, 2);
-}
-
-export async function buildEncryptedBackupExport(
-  vaultKey: CryptoKey,
-  items: readonly DecryptedVaultItem[],
-  folders: readonly DecryptedFolder[]
-): Promise<string> {
-  const plaintextJson = buildPortableJsonExport(items, folders);
-  const encrypted = await cryptoEngine.encryptJson(vaultKey, JSON.parse(plaintextJson));
-
-  return JSON.stringify(
-    {
-      format: 'locxy-encrypted-backup',
-      version: 1,
-      cipher: 'AES-256-GCM',
-      exportedAt: new Date().toISOString(),
-      iv: encrypted.iv,
-      ciphertext: encrypted.ciphertext
-    },
-    null,
-    2
-  );
 }
 
 export function triggerJsonDownload(filename: string, content: string): void {

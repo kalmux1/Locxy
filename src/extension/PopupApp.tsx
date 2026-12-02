@@ -15,7 +15,7 @@ import {
   Wand2,
   X
 } from 'lucide-react';
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { collection, onSnapshot } from 'firebase/firestore';
 
 import logoSrc from '@/assets/locxy-logo.png';
@@ -23,7 +23,7 @@ import { cryptoEngine } from '@/crypto/engine';
 import { generatePassword } from '@/crypto/generator';
 import { db } from '@/lib/firebase';
 import { cn } from '@/lib/utils';
-import { observeAuthState, signIn, signOut } from '@/services/authService';
+import { observeAuthState, signIn, signOut, unlock } from '@/services/authService';
 import { createLoginFromExtension } from '@/services/vaultService';
 import type {
   DecryptedVaultItem,
@@ -42,21 +42,78 @@ const NAV_TABS: Array<{ id: TabView; label: string; icon: typeof ShieldCheck }> 
   { id: 'generator', label: 'Generate', icon: Sparkles }
 ];
 
+const MULTI_PART_TLDS = new Set([
+  'co.uk',
+  'org.uk',
+  'ac.uk',
+  'gov.uk',
+  'me.uk',
+  'com.au',
+  'net.au',
+  'org.au',
+  'edu.au',
+  'co.in',
+  'net.in',
+  'org.in',
+  'ac.in',
+  'gov.in',
+  'co.jp',
+  'ne.jp',
+  'or.jp',
+  'co.nz',
+  'org.nz',
+  'com.br',
+  'co.za',
+  'com.sg',
+  'com.hk',
+  'co.kr',
+  'com.mx',
+  'com.tr'
+]);
+
 interface ActiveSiteInfo {
   fullUrl: string;
+  host: string;
   domain: string;
   title: string;
 }
 
-function extractDomain(rawUrl: string): string {
+function getRegistrableDomain(hostname: string): string {
+  const host = hostname.replace(/^www\./i, '').toLowerCase();
+  const parts = host.split('.').filter(Boolean);
+  if (parts.length <= 2) return host;
+  const lastTwo = parts.slice(-2).join('.');
+  if (MULTI_PART_TLDS.has(lastTwo) && parts.length >= 3) {
+    return parts.slice(-3).join('.');
+  }
+  return lastTwo;
+}
+
+function extractSiteFromUrl(rawUrl: string): { host: string; domain: string } {
   try {
     const parsed = new URL(rawUrl);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return { host: '', domain: '' };
+    }
     const host = parsed.hostname.replace(/^www\./i, '').toLowerCase();
-    const parts = host.split('.');
-    return parts.length > 2 ? parts.slice(-2).join('.') : host;
+    return { host, domain: getRegistrableDomain(host) };
   } catch {
-    return '';
+    return { host: '', domain: '' };
+  }
+}
+
+function isUriMatchingSite(rawUri: string, activeDomain: string): boolean {
+  if (!activeDomain) return false;
+  const trimmed = rawUri.trim();
+  if (!trimmed) return false;
+  try {
+    const withProto = /^[a-z]+:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    const parsed = new URL(withProto);
+    const itemHost = parsed.hostname.replace(/^www\./i, '').toLowerCase();
+    const itemDomain = getRegistrableDomain(itemHost);
+    return itemDomain === activeDomain;
+  } catch {
+    return false;
   }
 }
 
@@ -110,6 +167,7 @@ export function PopupApp() {
   // Active tab detection
   const [activeSite, setActiveSite] = useState<ActiveSiteInfo>({
     fullUrl: '',
+    host: '',
     domain: '',
     title: ''
   });
@@ -119,6 +177,17 @@ export function PopupApp() {
   const [passwordInput, setPasswordInput] = useState('');
   const [authError, setAuthError] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
+
+  // Reprompt modal state inside popup
+  const [repromptAction, setRepromptAction] = useState<{
+    itemId: string;
+    label: string;
+    run: () => void | Promise<void>;
+  } | null>(null);
+  const [repromptPw, setRepromptPw] = useState('');
+  const [repromptBusy, setRepromptBusy] = useState(false);
+  const [repromptErr, setRepromptErr] = useState<string | null>(null);
+  const [verifiedIds, setVerifiedIds] = useState<Set<string>>(() => new Set());
 
   // Vault state
   const [items, setItems] = useState<DecryptedVaultItem[]>([]);
@@ -155,6 +224,14 @@ export function PopupApp() {
     })
   );
 
+  const lastActivityPingRef = useRef(0);
+  const touchAutoLock = useCallback(() => {
+    const now = Date.now();
+    if (now - lastActivityPingRef.current < 15_000) return;
+    lastActivityPingRef.current = now;
+    chrome.runtime.sendMessage({ action: 'resetAutoLock' });
+  }, []);
+
   const flashBanner = (kind: 'ok' | 'err', text: string) => {
     setBannerMsg({ kind, text });
     window.setTimeout(() => setBannerMsg(null), 3000);
@@ -165,9 +242,9 @@ export function PopupApp() {
     chrome.tabs.query({ active: true, currentWindow: true }).then((tabs) => {
       const current = tabs[0];
       const fullUrl = current?.url ?? '';
-      const domain = extractDomain(fullUrl);
+      const { host, domain } = extractSiteFromUrl(fullUrl);
       const title = current?.title ?? '';
-      setActiveSite({ fullUrl: domain ? fullUrl : '', domain, title });
+      setActiveSite({ fullUrl: domain ? fullUrl : '', host, domain, title });
       setNewUrl(domain ? fullUrl : '');
       setNewName(formatSiteName(domain, title));
     });
@@ -192,12 +269,13 @@ export function PopupApp() {
       const cachedKey = await loadVaultKeyFromSessionRam();
       if (cachedKey) {
         setVaultKey(cachedKey);
+        touchAutoLock();
       }
       setAuthReady(true);
     });
 
     return unsub;
-  }, []);
+  }, [touchAutoLock]);
 
   // 3. Live Firestore subscription when unlocked
   useEffect(() => {
@@ -260,7 +338,7 @@ export function PopupApp() {
     setAuthLoading(true);
     try {
       const targetEmail = emailInput.trim() || userEmail;
-      const session = await signIn(targetEmail, passwordInput);
+      const session = await signIn(targetEmail, passwordInput, false);
       const extractableKey = await cryptoEngine.unwrapVaultKeyExtractable(
         {
           ciphertext: session.profile.wrappedVaultKey,
@@ -280,22 +358,61 @@ export function PopupApp() {
   };
 
   const handleLock = () => {
+    chrome.runtime.sendMessage({ action: 'clearAutoLock' });
     chrome.storage.session.clear(() => {
       setVaultKey(null);
       setItems([]);
       setPasswordInput('');
+      setVerifiedIds(new Set());
     });
   };
 
   const handleSignOut = async () => {
+    chrome.runtime.sendMessage({ action: 'clearAutoLock' });
     chrome.storage.session.clear();
     await signOut();
     setVaultKey(null);
     setUserId(null);
     setItems([]);
+    setVerifiedIds(new Set());
+  };
+
+  const runProtected = (
+    item: DecryptedVaultItem,
+    label: string,
+    fn: () => void | Promise<void>
+  ) => {
+    touchAutoLock();
+    if (item.payload.reprompt !== 1 || verifiedIds.has(item.id)) {
+      void fn();
+      return;
+    }
+    setRepromptPw('');
+    setRepromptErr(null);
+    setRepromptAction({ itemId: item.id, label, run: fn });
+  };
+
+  const handleVerifyReprompt = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!repromptAction) return;
+    setRepromptBusy(true);
+    setRepromptErr(null);
+    try {
+      await unlock(repromptPw);
+      setVerifiedIds((prev) => new Set(prev).add(repromptAction.itemId));
+      const pendingRun = repromptAction.run;
+      setRepromptAction(null);
+      setRepromptPw('');
+      await pendingRun();
+    } catch (err) {
+      setRepromptErr(err instanceof Error ? err.message : 'Incorrect master password');
+    } finally {
+      setRepromptBusy(false);
+    }
   };
 
   const copySecret = async (value: string, tag: string, isSensitive = false) => {
+    touchAutoLock();
     if (!value) {
       flashBanner('err', 'Nothing to copy for this field.');
       return;
@@ -312,6 +429,7 @@ export function PopupApp() {
   };
 
   const handleAutofill = (login: LoginItemPayload['login']) => {
+    touchAutoLock();
     chrome.runtime.sendMessage(
       {
         action: 'triggerAutofill',
@@ -331,6 +449,7 @@ export function PopupApp() {
 
   const handleSaveNewLogin = async (e: FormEvent) => {
     e.preventDefault();
+    touchAutoLock();
     if (!userId || !vaultKey) return;
     if (!newPassword) {
       flashBanner('err', 'Password is required.');
@@ -360,6 +479,7 @@ export function PopupApp() {
   };
 
   const regenerate = (len = genLength) => {
+    touchAutoLock();
     setDiceSpinKey((k) => k + 1);
     setGeneratedPw(
       generatePassword({
@@ -376,7 +496,6 @@ export function PopupApp() {
   // Partition vault items into Current Site Matches vs All Other Logins
   const { matchedItems, otherItems } = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const domainBase = activeSite.domain.split('.')[0] ?? '';
     const matched: DecryptedVaultItem[] = [];
     const others: DecryptedVaultItem[] = [];
 
@@ -392,8 +511,7 @@ export function PopupApp() {
 
       const isCurrentSite =
         Boolean(activeSite.domain) &&
-        (login.uris.some((u) => u.uri.toLowerCase().includes(activeSite.domain)) ||
-          (domainBase.length >= 3 && lowerName.includes(domainBase)));
+        login.uris.some((u) => isUriMatchingSite(u.uri, activeSite.domain));
 
       if (isCurrentSite) matched.push(item);
       else others.push(item);
@@ -423,7 +541,12 @@ export function PopupApp() {
   }
 
   return (
-    <div className="relative flex h-full w-full flex-col overflow-hidden bg-canvas bg-vault-grid text-ink select-none">
+    <div
+      onPointerDown={() => {
+        if (vaultKey) touchAutoLock();
+      }}
+      className="relative flex h-full w-full flex-col overflow-hidden bg-canvas bg-vault-grid text-ink select-none"
+    >
       {/* Top Header */}
       <header className="relative z-10 flex h-12 shrink-0 items-center justify-between border-b border-line/80 bg-surface/85 px-3.5 backdrop-blur-md">
         <div className="flex items-center gap-2.5">
@@ -488,6 +611,51 @@ export function PopupApp() {
             <AlertCircle className="h-3.5 w-3.5 shrink-0" />
           )}
           <span className="truncate">{bannerMsg.text}</span>
+        </div>
+      )}
+
+      {/* Master Password Re-Prompt Overlay */}
+      {repromptAction && (
+        <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs">
+          <form
+            onSubmit={handleVerifyReprompt}
+            className="w-full max-w-xs space-y-3 rounded-2xl border border-line bg-surface p-4 shadow-2xl ext-card-enter"
+          >
+            <div className="flex items-center gap-2 text-xs font-semibold text-ink">
+              <Lock className="h-4 w-4 text-brand" />
+              <span>Verify master password</span>
+            </div>
+            <p className="text-[11px] leading-relaxed text-muted">
+              Re-enter your master password to <strong className="text-ink">{repromptAction.label}</strong>.
+            </p>
+            <input
+              type="password"
+              required
+              autoFocus
+              value={repromptPw}
+              onChange={(e) => setRepromptPw(e.target.value)}
+              placeholder="Master password"
+              className="h-9 w-full rounded-xl border border-line bg-elevated px-3 text-xs text-ink focus:border-brand focus:outline-none"
+            />
+            {repromptErr && <p className="text-[11px] text-danger">{repromptErr}</p>}
+            <div className="flex gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setRepromptAction(null)}
+                disabled={repromptBusy}
+                className="h-8 flex-1 rounded-xl border border-line bg-elevated text-xs font-medium text-ink"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={repromptBusy || !repromptPw}
+                className="h-8 flex-1 rounded-xl bg-brand text-xs font-semibold text-brand-ink disabled:opacity-50"
+              >
+                {repromptBusy ? 'Checking…' : 'Verify'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
 
@@ -603,7 +771,6 @@ export function PopupApp() {
           {/* Animated Segmented Pill Navigation Bar */}
           <div className="relative z-10 shrink-0 border-b border-line/70 bg-surface/65 px-3 py-2 backdrop-blur-sm">
             <nav className="relative grid grid-cols-3 rounded-xl border border-line/80 bg-elevated/90 p-1">
-              {/* Sliding Active Pill Background */}
               <span
                 aria-hidden
                 style={{
@@ -621,6 +788,7 @@ export function PopupApp() {
                     key={id}
                     type="button"
                     onClick={() => {
+                      touchAutoLock();
                       if (id === 'add') {
                         setNewUrl(activeSite.fullUrl);
                         setNewName(formatSiteName(activeSite.domain, activeSite.title));
@@ -629,9 +797,7 @@ export function PopupApp() {
                     }}
                     className={cn(
                       'relative z-10 flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-[11px] font-semibold whitespace-nowrap transition-colors duration-200',
-                      isActive
-                        ? 'text-brand-ink'
-                        : 'text-muted hover:text-ink'
+                      isActive ? 'text-brand-ink' : 'text-muted hover:text-ink'
                     )}
                   >
                     <Icon className="h-3.5 w-3.5 shrink-0" />
@@ -644,11 +810,7 @@ export function PopupApp() {
 
           {/* TAB 1: VAULT */}
           {tab === 'vault' && (
-            <div
-              key="tab-vault"
-              className="flex min-h-0 flex-1 flex-col ext-tab-panel"
-            >
-              {/* Active Site Bar + Search */}
+            <div key="tab-vault" className="flex min-h-0 flex-1 flex-col ext-tab-panel">
               <div className="shrink-0 space-y-2 border-b border-line/60 bg-surface/40 px-3 py-2.5 backdrop-blur-xs">
                 <div className="flex items-center justify-between gap-2 rounded-xl border border-line/90 bg-elevated/80 px-2.5 py-1.5 text-[11px]">
                   <div className="flex min-w-0 items-center gap-1.5 text-muted">
@@ -705,7 +867,6 @@ export function PopupApp() {
                 </div>
               </div>
 
-              {/* Scrollable Login List */}
               <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-2.5 ext-scroll">
                 {matchedItems.length > 0 && (
                   <div>
@@ -723,6 +884,7 @@ export function PopupApp() {
                           highlighted
                           copiedId={copiedId}
                           onCopy={copySecret}
+                          onProtectedAction={runProtected}
                           onFill={handleAutofill}
                         />
                       ))}
@@ -760,6 +922,7 @@ export function PopupApp() {
                           highlighted={false}
                           copiedId={copiedId}
                           onCopy={copySecret}
+                          onProtectedAction={runProtected}
                           onFill={handleAutofill}
                         />
                       ))}
@@ -820,9 +983,7 @@ export function PopupApp() {
 
                 <div>
                   <div className="mb-1 flex items-center justify-between">
-                    <label className="text-[11px] font-medium text-muted">
-                      Password
-                    </label>
+                    <label className="text-[11px] font-medium text-muted">Password</label>
                     <button
                       type="button"
                       onClick={() => {
@@ -841,10 +1002,7 @@ export function PopupApp() {
                       }}
                       className="inline-flex items-center gap-1 rounded-md bg-brand/15 px-2 py-0.5 text-[10px] font-semibold text-brand transition hover:bg-brand/25 active:scale-95"
                     >
-                      <Dices
-                        key={diceSpinKey}
-                        className="h-3 w-3 ext-spin-once"
-                      />
+                      <Dices key={diceSpinKey} className="h-3 w-3 ext-spin-once" />
                       Auto-generate
                     </button>
                   </div>
@@ -1026,13 +1184,14 @@ export function PopupApp() {
   );
 }
 
-/* Vault Item Card — Passwords & Recovery Codes stay strictly hidden (copy & autofill only) */
+/* Vault Item Card */
 function VaultLoginCard({
   item,
   index,
   highlighted,
   copiedId,
   onCopy,
+  onProtectedAction,
   onFill
 }: {
   item: DecryptedVaultItem;
@@ -1040,6 +1199,11 @@ function VaultLoginCard({
   highlighted: boolean;
   copiedId: string | null;
   onCopy: (value: string, tag: string, isSensitive?: boolean) => Promise<void>;
+  onProtectedAction: (
+    item: DecryptedVaultItem,
+    label: string,
+    fn: () => void | Promise<void>
+  ) => void;
   onFill: (login: LoginItemPayload['login']) => void;
 }) {
   if (item.payload.type !== 'login') return null;
@@ -1058,7 +1222,6 @@ function VaultLoginCard({
       )}
     >
       <div className="flex items-center justify-between gap-2">
-        {/* Left: Monogram Avatar + Credentials */}
         <div className="flex min-w-0 flex-1 items-center gap-2.5">
           <div
             className={cn(
@@ -1072,8 +1235,13 @@ function VaultLoginCard({
           </div>
 
           <div className="min-w-0 flex-1">
-            <div className="truncate text-xs font-semibold text-ink">
-              {item.payload.name}
+            <div className="flex items-center gap-1">
+              <span className="truncate text-xs font-semibold text-ink">
+                {item.payload.name}
+              </span>
+              {item.payload.reprompt === 1 && (
+                <Lock className="h-2.5 w-2.5 shrink-0 text-brand" />
+              )}
             </div>
             <div className="truncate text-[11px] text-muted">
               {login.username || 'No username'}
@@ -1084,7 +1252,6 @@ function VaultLoginCard({
           </div>
         </div>
 
-        {/* Right: Compact Action Pills */}
         <div className="flex shrink-0 items-center gap-1">
           <button
             type="button"
@@ -1102,7 +1269,11 @@ function VaultLoginCard({
 
           <button
             type="button"
-            onClick={() => void onCopy(login.password, `${item.id}-p`, true)}
+            onClick={() =>
+              onProtectedAction(item, 'copy this password', () =>
+                onCopy(login.password, `${item.id}-p`, true)
+              )
+            }
             title="Copy hidden password"
             className="inline-flex h-7 items-center gap-1 rounded-lg border border-line bg-elevated px-2 text-[10px] font-medium text-ink transition-all duration-150 hover:border-brand/50 hover:bg-raised active:scale-90"
           >
@@ -1116,7 +1287,9 @@ function VaultLoginCard({
 
           <button
             type="button"
-            onClick={() => onFill(login)}
+            onClick={() =>
+              onProtectedAction(item, 'autofill this login', () => onFill(login))
+            }
             title="Autofill on active page"
             className="inline-flex h-7 items-center gap-1 rounded-lg bg-brand px-2.5 text-[10px] font-semibold text-brand-ink shadow-sm transition-all duration-150 hover:brightness-110 active:scale-90"
           >
@@ -1126,7 +1299,6 @@ function VaultLoginCard({
         </div>
       </div>
 
-      {/* Optional 2FA Recovery Codes Quick-Copy Strip */}
       {recoveryCodes.length > 0 && (
         <div className="mt-2 flex items-center justify-between border-t border-line/60 pt-1.5 text-[10px]">
           <span className="font-medium text-muted">
@@ -1135,7 +1307,9 @@ function VaultLoginCard({
           <button
             type="button"
             onClick={() =>
-              void onCopy(recoveryCodes.join('\n'), `${item.id}-rc`, true)
+              onProtectedAction(item, 'copy recovery codes', () =>
+                onCopy(recoveryCodes.join('\n'), `${item.id}-rc`, true)
+              )
             }
             title="Copy all recovery codes (auto-clears in 30s)"
             className="inline-flex items-center gap-1 rounded-md border border-line bg-elevated/90 px-2 py-0.5 font-medium text-ink transition hover:border-brand/50 hover:bg-raised active:scale-95"

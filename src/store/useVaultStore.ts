@@ -1,27 +1,8 @@
-/**
- * Locxy — RAM-only vault store.
- *
- * Persistence rules enforced here:
- *   - Zustand's `persist` middleware is configured with a `partialize`
- *     that saves ONLY `theme` and `autoLockMinutes` to localStorage.
- *   - MasterKey, VaultKey, AuthHash, profile, items and folders are
- *     NEVER persisted. They are cleared by `lock()` / `signOut()`.
- *
- * Auto-lock:
- *   - A module-level interval (5 s tick) checks `Date.now() - lastActivity`
- *     against `autoLockMinutes`.
- *   - Activity is tracked by module-level passive listeners for
- *     mousedown / keydown / touchstart / scroll / pointerdown, throttled
- *     to at most one `touch()` call every 500 ms.
- *   - `beforeunload` / `pagehide` call `lock()` as a defensive measure.
- *     The browser will reclaim RAM regardless, but this makes the intent
- *     explicit and gives subscribers a chance to react.
- */
-
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import type { User } from 'firebase/auth';
 
+import { clearHealthCache } from '@/services/healthService';
 import type {
   AuthStatus,
   AutoLockMinutes,
@@ -118,7 +99,6 @@ function installActivityListeners(touch: () => void): void {
     touchCallback?.();
   };
 
-  // Passive + capture so scrolling inside virtual lists still counts.
   const opts: AddEventListenerOptions = { passive: true, capture: true };
   window.addEventListener('mousedown', handler, opts);
   window.addEventListener('keydown', handler, opts);
@@ -131,7 +111,7 @@ function startInactivityCheck(getState: () => VaultState): void {
   if (inactivityTimer !== null) return;
   inactivityTimer = setInterval(() => {
     const s = getState();
-    if (!s.masterKey) return; // already locked
+    if (!s.masterKey) return;
     const timeoutMs = s.autoLockMinutes * 60_000;
     if (Date.now() - s.lastActivity > timeoutMs) {
       s.lock();
@@ -181,6 +161,7 @@ export const useVaultStore = create<VaultState>()(
       setUser: (user) =>
         set((prev) => {
           if (!user) {
+            clearHealthCache();
             return {
               user: null,
               status: 'signed-out',
@@ -194,11 +175,6 @@ export const useVaultStore = create<VaultState>()(
             };
           }
 
-          // Never transition out of 'signed-out' here: AuthView / LockView
-          // drive that transition explicitly via setSession() right after a
-          // successful sign-in / sign-up / unlock. Without this guard the
-          // Firebase auth observer would briefly flip the UI to LockView
-          // between the network call resolving and setSession() running.
           if (prev.status === 'signed-out') {
             return { user };
           }
@@ -218,7 +194,6 @@ export const useVaultStore = create<VaultState>()(
           status: 'unlocked',
           lastActivity: Date.now()
         });
-        // Start the auto-lock machinery only after we have keys.
         installActivityListeners(() => get().touch());
         startInactivityCheck(get);
       },
@@ -231,6 +206,7 @@ export const useVaultStore = create<VaultState>()(
       /* ---------------- lock ---------------- */
       lock: () => {
         stopInactivityCheck();
+        clearHealthCache();
         set((prev) => {
           const hasUser = Boolean(prev.user);
           return {
@@ -252,6 +228,7 @@ export const useVaultStore = create<VaultState>()(
       /* Full local sign-out: also drops the Firebase user reference. */
       signOutLocal: () => {
         stopInactivityCheck();
+        clearHealthCache();
         set({
           user: null,
           status: 'signed-out',
@@ -273,8 +250,6 @@ export const useVaultStore = create<VaultState>()(
 
       setAutoLockMinutes: (minutes) => {
         set({ autoLockMinutes: minutes });
-        // No-op if the timer is already running; the next tick picks up
-        // the new value from state.
       },
 
       setTheme: (theme) => set({ theme }),
@@ -288,9 +263,6 @@ export const useVaultStore = create<VaultState>()(
     {
       name: 'locxy-prefs',
       storage: createJSONStorage(() => localStorage),
-      // Persist ONLY non-sensitive UI preferences. Anything that touches
-      // keys, the master password, AuthHash, profile, items or folders is
-      // excluded by construction.
       partialize: (state) => ({
         theme: state.theme,
         autoLockMinutes: state.autoLockMinutes
@@ -304,12 +276,10 @@ export const useVaultStore = create<VaultState>()(
  *  Convenience selectors
  * ================================================================== */
 
-/** True when the vault is unlocked and ready for CRUD operations. */
 export function isVaultUnlocked(state: VaultState = useVaultStore.getState()): boolean {
   return state.status === 'unlocked' && state.masterKey !== null && state.vaultKey !== null;
 }
 
-/** All items that aren't in the trash. */
 export function getActiveItems(state: VaultState = useVaultStore.getState()): DecryptedVaultItem[] {
   return state.items.filter((i) => i.deletedAt === null);
 }
@@ -319,9 +289,6 @@ export function getActiveItems(state: VaultState = useVaultStore.getState()): De
  * ================================================================== */
 
 if (typeof window !== 'undefined') {
-  // Best-effort lock on tab close. The RAM is reclaimed by the browser
-  // regardless, but this lets subscribers react and clears references
-  // promptly (defense in depth against a slow tab teardown).
   const onHide = (): void => {
     if (useVaultStore.getState().masterKey) {
       useVaultStore.getState().lock();
@@ -330,9 +297,5 @@ if (typeof window !== 'undefined') {
   window.addEventListener('pagehide', onHide);
   window.addEventListener('beforeunload', onHide);
 }
-
-/* ================================================================== *
- *  Type export for consumers
- * ================================================================== */
 
 export type { VaultState };

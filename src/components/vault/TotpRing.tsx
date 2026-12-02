@@ -1,12 +1,11 @@
-import { Copy } from 'lucide-react';
+import { Check, Copy } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import { tryComputeTotp } from '@/crypto/totp';
-import { toast } from '@/store/useToastStore';
+import { useClipboard } from '@/hooks/useClipboard';
 import { cn } from '@/lib/utils';
 import type { TotpCode } from '@/types/vault';
 
-const CLEAR_DELAY_MS = 30_000;
 const RADIUS = 14;
 const CIRC = 2 * Math.PI * RADIUS;
 
@@ -17,7 +16,7 @@ interface Props {
 export function TotpRing({ raw }: Props) {
   const [code, setCode] = useState<TotpCode | null>(null);
   const [error, setError] = useState(false);
-  const [copiedAt, setCopiedAt] = useState(0);
+  const { copy, wasJustCopied } = useClipboard();
 
   useEffect(() => {
     if (!raw) return;
@@ -54,21 +53,6 @@ export function TotpRing({ raw }: Props) {
   const fraction = Math.max(0, Math.min(1, code.remaining / code.period));
   const dash = CIRC * fraction;
   const urgent = code.remaining <= 5;
-  const wasJustCopied = copiedAt > 0 && Date.now() - copiedAt < 1500;
-
-  const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(code.code);
-      setCopiedAt(Date.now());
-      toast.success('TOTP code copied — clears in 30 s');
-      setTimeout(() => {
-        navigator.clipboard.writeText('').catch(() => {});
-      }, CLEAR_DELAY_MS);
-    } catch {
-      toast.error('Could not copy');
-    }
-  };
-
   const mid = Math.ceil(code.code.length / 2);
 
   return (
@@ -111,12 +95,12 @@ export function TotpRing({ raw }: Props) {
 
       <button
         type="button"
-        onClick={handleCopy}
+        onClick={() => void copy(code.code, 'TOTP code')}
         aria-label="Copy TOTP code"
         className="inline-flex h-8 w-8 items-center justify-center rounded text-muted hover:bg-surface hover:text-ink"
       >
         {wasJustCopied ? (
-          <span className="text-xs font-bold text-success">✓</span>
+          <Check className="h-4 w-4 text-success" />
         ) : (
           <Copy className="h-4 w-4" />
         )}

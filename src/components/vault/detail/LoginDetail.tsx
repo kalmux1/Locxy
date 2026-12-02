@@ -8,6 +8,7 @@ import type { DecryptedVaultItem, LoginItemPayload } from '@/types/vault';
 
 interface Props {
   item: DecryptedVaultItem & { payload: LoginItemPayload };
+  onRequestUnlock?: (reason: string) => Promise<boolean>;
 }
 
 function hostOf(uri: string): string {
@@ -18,17 +19,43 @@ function hostOf(uri: string): string {
   }
 }
 
-export function LoginDetail({ item }: Props) {
+export function LoginDetail({ item, onRequestUnlock }: Props) {
   const { login } = item.payload;
   const { copy } = useClipboard();
   const [revealPw, setRevealPw] = useState(false);
   const [revealCodes, setRevealCodes] = useState(false);
   const [copiedCodeIdx, setCopiedCodeIdx] = useState<number | null>(null);
 
-  const masked = '•'.repeat(12); // fixed length — no password length leak
+  const masked = '•'.repeat(12);
   const recoveryCodes = (login.recoveryCodes ?? []).filter((c) => c.trim().length > 0);
 
+  const authorize = async (reason: string): Promise<boolean> => {
+    if (!onRequestUnlock) return true;
+    return onRequestUnlock(reason);
+  };
+
+  const handleTogglePassword = async () => {
+    if (revealPw) {
+      setRevealPw(false);
+      return;
+    }
+    if (await authorize('reveal this password')) {
+      setRevealPw(true);
+    }
+  };
+
+  const handleToggleCodes = async () => {
+    if (revealCodes) {
+      setRevealCodes(false);
+      return;
+    }
+    if (await authorize('reveal recovery codes')) {
+      setRevealCodes(true);
+    }
+  };
+
   const handleCopySingleCode = async (code: string, idx: number) => {
+    if (!(await authorize('copy a recovery code'))) return;
     await copy(code, 'Recovery code');
     setCopiedCodeIdx(idx);
     window.setTimeout(() => {
@@ -59,13 +86,19 @@ export function LoginDetail({ item }: Props) {
               </span>
               <button
                 type="button"
-                onClick={() => setRevealPw((v) => !v)}
+                onClick={() => void handleTogglePassword()}
                 aria-label={revealPw ? 'Hide password' : 'Show password'}
                 className="inline-flex h-8 w-8 items-center justify-center rounded text-muted hover:bg-elevated hover:text-ink"
               >
                 {revealPw ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
-              {login.password && <CopyButton value={login.password} label="Password" />}
+              {login.password && (
+                <CopyButton
+                  value={login.password}
+                  label="Password"
+                  onBeforeCopy={() => authorize('copy this password')}
+                />
+              )}
             </div>
           </div>
 
@@ -86,7 +119,7 @@ export function LoginDetail({ item }: Props) {
             <div className="flex items-center gap-1">
               <button
                 type="button"
-                onClick={() => setRevealCodes((v) => !v)}
+                onClick={() => void handleToggleCodes()}
                 className="inline-flex h-7 items-center gap-1 rounded px-2 text-xs text-brand hover:bg-elevated"
               >
                 {revealCodes ? (
@@ -99,7 +132,11 @@ export function LoginDetail({ item }: Props) {
                   </>
                 )}
               </button>
-              <CopyButton value={recoveryCodes.join('\n')} label="All recovery codes" />
+              <CopyButton
+                value={recoveryCodes.join('\n')}
+                label="All recovery codes"
+                onBeforeCopy={() => authorize('copy all recovery codes')}
+              />
             </div>
           </div>
 

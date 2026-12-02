@@ -6,14 +6,25 @@ interface Props {
   value: string;
   label?: string;
   className?: string;
+  onBeforeCopy?: () => Promise<boolean>;
 }
 
-export function CopyButton({ value, label = 'Secret', className }: Props) {
+export function CopyButton({ value, label = 'Secret', className, onBeforeCopy }: Props) {
   const { copy, wasJustCopied } = useClipboard();
+
+  const handleClick = async () => {
+    if (!value) return;
+    if (onBeforeCopy) {
+      const ok = await onBeforeCopy();
+      if (!ok) return;
+    }
+    await copy(value, label);
+  };
+
   return (
     <button
       type="button"
-      onClick={() => copy(value, label)}
+      onClick={() => void handleClick()}
       disabled={!value}
       aria-label={`Copy ${label.toLowerCase()}`}
       className={cn(

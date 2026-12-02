@@ -45,12 +45,7 @@ service cloud.firestore {
         && isNum(k.dkLen) && k.dkLen == 32;
     }
 
-    /* ---------------- pre-auth credential lookup ---------------- *
-     * Contains ONLY { salt, kdf, uid, createdAt, updatedAt }.
-     * The salt is meant to be public (RFC 2898). The uid is Firebase's
-     * random opaque identifier, not PII. Knowing that an email hash has
-     * an entry reveals exactly what Firebase Auth's own "user-not-found"
-     * error already reveals — nothing more.                                */
+    /* ---------------- pre-auth credential lookup ---------------- */
     match /credentials/{emailHash} {
       function validCredential() {
         let d = request.resource.data;
@@ -135,9 +130,7 @@ service cloud.firestore {
       allow delete: if isSelf(uid);
     }
 
-    /* ---------------- encrypted Send ---------------- *
-     * Decryption material lives only in the URL #fragment, so Firestore
-     * never sees it. Reads are public-by-id but budget-bounded.          */
+    /* ---------------- encrypted Send ---------------- */
     match /sends/{sendId} {
       function validSend() {
         let d = request.resource.data;
@@ -157,7 +150,7 @@ service cloud.firestore {
       allow get: if resource.data.expiresAt > nowMs()
         && resource.data.views < resource.data.maxViews;
 
-      allow list: if false;
+      allow list: if signedIn() && resource.data.creatorUid == request.auth.uid;
 
       allow create: if signedIn() && validSend();
 

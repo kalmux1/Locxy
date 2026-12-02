@@ -1,13 +1,13 @@
 import { Check, Copy, Link2, Lock, Send, Trash2 } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { useClipboard } from '@/hooks/useClipboard';
-import { createSend, deleteSend, type CreatedSend } from '@/services/vaultService';
+import { createSend, deleteSend, listUserSends, type CreatedSend } from '@/services/vaultService';
 import { toast } from '@/store/useToastStore';
 import { useVaultStore } from '@/store/useVaultStore';
-import { SEND_EXPIRY_MS, type SendExpiryOption } from '@/types/vault';
+import { SEND_EXPIRY_MS, type SendExpiryOption, type SendRecord } from '@/types/vault';
 
 interface SessionSendEntry extends CreatedSend {
   name: string;
@@ -28,6 +28,21 @@ export function SendView() {
 
   const [latestSend, setLatestSend] = useState<SessionSendEntry | null>(null);
   const [sessionSends, setSessionSends] = useState<SessionSendEntry[]>([]);
+  const [storedSends, setStoredSends] = useState<SendRecord[]>([]);
+
+  const refreshStoredSends = useCallback(async () => {
+    if (!userId) return;
+    try {
+      const records = await listUserSends(userId);
+      setStoredSends(records);
+    } catch {
+      /* ignore if offline */
+    }
+  }, [userId]);
+
+  useEffect(() => {
+    void refreshStoredSends();
+  }, [refreshStoredSends]);
 
   const handleCreate = async (e: FormEvent) => {
     e.preventDefault();
@@ -58,6 +73,7 @@ export function SendView() {
       setText('');
       setPassword('');
       toast.success('Encrypted Send link created');
+      void refreshStoredSends();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not create Send');
     } finally {
@@ -69,12 +85,16 @@ export function SendView() {
     try {
       await deleteSend(sendId);
       setSessionSends((prev) => prev.filter((s) => s.sendId !== sendId));
+      setStoredSends((prev) => prev.filter((s) => s.id !== sendId));
       if (latestSend?.sendId === sendId) setLatestSend(null);
       toast.success('Send revoked');
     } catch {
       toast.error('Could not revoke Send');
     }
   };
+
+  const sessionMap = new Map(sessionSends.map((s) => [s.sendId, s]));
+  const olderSends = storedSends.filter((r) => !sessionMap.has(r.id));
 
   return (
     <div className="h-full overflow-y-auto bg-canvas scrollbar-thin">
@@ -182,10 +202,10 @@ export function SendView() {
           </Button>
         </form>
 
-        {sessionSends.length > 0 && (
+        {(sessionSends.length > 0 || olderSends.length > 0) && (
           <section className="rounded-2xl border border-line bg-surface p-4 md:p-5">
             <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-muted">
-              Created in this session
+              Active & stored Sends
             </h2>
             <ul className="divide-y divide-line">
               {sessionSends.map((s) => (
@@ -215,6 +235,39 @@ export function SendView() {
                   </button>
                 </li>
               ))}
+
+              {olderSends.map((rec) => {
+                const expired = rec.expiresAt <= Date.now() || rec.views >= rec.maxViews;
+                return (
+                  <li key={rec.id} className="flex items-center justify-between gap-3 py-2.5">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span className="truncate font-mono text-xs text-ink">
+                          Send #{rec.id.slice(0, 8)}
+                        </span>
+                        {expired && (
+                          <span className="rounded bg-danger/15 px-1.5 py-0.5 text-[10px] font-medium text-danger">
+                            Exhausted / Expired
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs text-muted">
+                        {rec.views} / {rec.maxViews} views · Expires{' '}
+                        {new Date(rec.expiresAt).toLocaleString()}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleDelete(rec.id)}
+                      aria-label="Revoke Send"
+                      title="Delete Send record"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-elevated hover:text-danger"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           </section>
         )}

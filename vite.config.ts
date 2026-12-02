@@ -22,8 +22,8 @@ export default defineConfig({
         display: 'standalone',
         display_override: ['window-controls-overlay', 'standalone'],
         orientation: 'any',
-        theme_color: '#080b12',
-        background_color: '#080b12',
+        theme_color: '#070a11',
+        background_color: '#070a11',
         lang: 'en',
         dir: 'ltr',
         categories: ['productivity', 'utilities', 'security'],
@@ -33,12 +33,6 @@ export default defineConfig({
             sizes: '512x512',
             type: 'image/png',
             purpose: 'any'
-          },
-          {
-            src: '/icons/locxy-logo.png',
-            sizes: '512x512',
-            type: 'image/png',
-            purpose: 'maskable'
           }
         ],
         shortcuts: [

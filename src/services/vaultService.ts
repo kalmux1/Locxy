@@ -1,12 +1,3 @@
-/**
- * Locxy — Vault persistence layer.
- *
- * Every value that leaves the client for Firestore is ciphertext produced
- * by cryptoEngine.encryptItem / encryptJson. Every value coming back is
- * decrypted into `DecryptedVaultItem` / `DecryptedFolder` before leaving
- * this module. Nothing cleartext is ever written to Firestore.
- */
-
 import {
   collection,
   deleteDoc,
@@ -25,14 +16,13 @@ import {
 import { db } from '@/lib/firebase';
 import { cryptoEngine } from '@/crypto/engine';
 import {
+  type CardItemPayload,
   type DecryptedFolder,
   type DecryptedVaultItem,
   type FolderPayload,
   type FolderRecord,
-  type ItemType,
-  type LoginItemPayload,
-  type CardItemPayload,
   type IdentityItemPayload,
+  type LoginItemPayload,
   type NoteItemPayload,
   type SendPayload,
   type SendRecord,
@@ -42,7 +32,7 @@ import {
 } from '@/types/vault';
 
 /* ================================================================== *
- *  Subscription helpers
+ *  Collection helpers
  * ================================================================== */
 
 function itemsCol(userId: string) {
@@ -53,11 +43,10 @@ function foldersCol(userId: string) {
   return collection(db, 'users', userId, 'folders');
 }
 
-/**
- * Subscribe to the user's encrypted item list, decrypting on every snapshot.
- * Returns the unsubscribe function. If the caller calls this while the
- * vaultKey is null (shouldn't happen), it throws.
- */
+/* ================================================================== *
+ *  Subscription helpers
+ * ================================================================== */
+
 export function subscribeToItems(
   userId: string,
   vaultKey: CryptoKey,
@@ -184,7 +173,6 @@ export async function updateItem({
   folderId,
   favorite
 }: UpdateItemOptions): Promise<void> {
-  // Fresh IV per edit — encryptItem generates one internally.
   const encrypted = await cryptoEngine.encryptItem(vaultKey, payload);
 
   const patch: Record<string, unknown> = {
@@ -228,25 +216,23 @@ export async function deleteItemPermanently(userId: string, itemId: string): Pro
   await deleteDoc(doc(db, 'users', userId, 'items', itemId));
 }
 
-/**
- * Hard-delete every item whose `deletedAt` is older than 30 days.
- * Called by the app on unlock; idempotent and safe to run repeatedly.
- */
-export async function purgeExpiredTrash(userId: string): Promise<number> {
-  const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
-  const q = query(itemsCol(userId), where('deletedAt', '<', cutoff));
-
-  let deleted = 0;
-  // Single-pass; if the backlog is enormous the next unlock picks up
-  // where this left off.
+export async function purgeExpiredTrash(
+  userId: string,
+  retentionDays: number = 30
+): Promise<number> {
+  const cutoff = Date.now() - retentionDays * 86_400_000;
+  const q = query(itemsCol(userId), where('deletedAt', '!=', null));
   const snap = await getDocs(q);
-  await Promise.all(
-    snap.docs.map(async (d) => {
+
+  let purged = 0;
+  for (const d of snap.docs) {
+    const data = d.data() as VaultItemRecord;
+    if (typeof data.deletedAt === 'number' && data.deletedAt < cutoff) {
       await deleteDoc(d.ref);
-      deleted += 1;
-    })
-  );
-  return deleted;
+      purged += 1;
+    }
+  }
+  return purged;
 }
 
 /* ================================================================== *
@@ -259,11 +245,10 @@ export async function createFolder(
   name: string
 ): Promise<DecryptedFolder> {
   const trimmed = name.trim();
-  if (!trimmed) throw new Error('Folder name cannot be empty');
-  if (trimmed.length > 64) throw new Error('Folder name must be 64 characters or fewer');
+  if (!trimmed) throw new Error('Folder name is required');
 
   const id = crypto.randomUUID();
-  const encrypted = await cryptoEngine.encryptJson(vaultKey, { name: trimmed });
+  const encrypted = await cryptoEngine.encryptJson<FolderPayload>(vaultKey, { name: trimmed });
   const nowMs = Date.now();
 
   const record: FolderRecord = {
@@ -282,12 +267,12 @@ export async function updateFolder(
   userId: string,
   vaultKey: CryptoKey,
   folderId: string,
-  newName: string
+  name: string
 ): Promise<void> {
-  const trimmed = newName.trim();
-  if (!trimmed) throw new Error('Folder name cannot be empty');
+  const trimmed = name.trim();
+  if (!trimmed) throw new Error('Folder name is required');
 
-  const encrypted = await cryptoEngine.encryptJson(vaultKey, { name: trimmed });
+  const encrypted = await cryptoEngine.encryptJson<FolderPayload>(vaultKey, { name: trimmed });
   await updateDoc(doc(db, 'users', userId, 'folders', folderId), {
     ciphertext: encrypted.ciphertext,
     iv: encrypted.iv,
@@ -295,30 +280,62 @@ export async function updateFolder(
   });
 }
 
-/**
- * Delete a folder and un-file any items it contained. Items are NOT
- * deleted — they lose their `folderId` and surface under "No folder".
- */
-export async function deleteFolder(
-  userId: string,
-  folderId: string
-): Promise<void> {
-  // Detach items first so a mid-flight failure leaves no orphaned refs.
-  const itemsSnap = await getDocs(itemsCol(userId));
-  await Promise.all(
-    itemsSnap.docs
-      .filter((d) => (d.data() as VaultItemRecord).folderId === folderId)
-      .map((d) =>
-        updateDoc(d.ref, { folderId: null, updatedAt: Date.now() })
-      )
-  );
-
+export async function deleteFolder(userId: string, folderId: string): Promise<void> {
+  const q = query(itemsCol(userId), where('folderId', '==', folderId));
+  const snap = await getDocs(q);
+  for (const d of snap.docs) {
+    await updateDoc(d.ref, { folderId: null, updatedAt: Date.now() });
+  }
   await deleteDoc(doc(db, 'users', userId, 'folders', folderId));
 }
 
 /* ================================================================== *
- *  Encrypted Send
+ *  Extension quick-create helper
  * ================================================================== */
+
+export interface ExtensionCreateLoginInput {
+  name: string;
+  url: string;
+  username: string;
+  password: string;
+  recoveryCodes?: string[];
+}
+
+export async function createLoginFromExtension(
+  userId: string,
+  vaultKey: CryptoKey,
+  input: ExtensionCreateLoginInput
+): Promise<DecryptedVaultItem> {
+  const cleanUrl = input.url.trim();
+  return createItem({
+    userId,
+    vaultKey,
+    payload: {
+      type: 'login',
+      name: input.name.trim() || 'Website Login',
+      notes: '',
+      reprompt: 0,
+      customFields: [],
+      login: {
+        username: input.username.trim(),
+        password: input.password,
+        totp: '',
+        recoveryCodes: (input.recoveryCodes ?? []).map((c) => c.trim()).filter(Boolean),
+        uris: cleanUrl ? [{ uri: cleanUrl, match: 'domain' }] : [],
+        passwordRevisionDate: Date.now()
+      }
+    }
+  });
+}
+
+/* ================================================================== *
+ *  Encrypted Send (client-side key in URL #key= fragment)
+ * ================================================================== */
+
+export interface CreatedSend {
+  sendId: string;
+  url: string;
+}
 
 export interface CreateSendOptions {
   userId: string;
@@ -326,241 +343,151 @@ export interface CreateSendOptions {
   text: string;
   expiresInMs: number;
   maxViews: number;
-  /** If provided, the URL fragment carries the PBKDF2 salt instead of the key. */
   password?: string;
 }
 
-export interface CreatedSend {
-  sendId: string;
-  url: string;
-  hasPassword: boolean;
+function bytesToBase64Url(bytes: Uint8Array): string {
+  return cryptoEngine
+    .bytesToBase64(bytes)
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/g, '');
 }
 
-const PBKDF2_ITERATIONS = 100_000;
-const PBKDF2_HASH: 'SHA-256' = 'SHA-256';
+function base64UrlToBytes(b64url: string): Uint8Array<ArrayBuffer> {
+  const padded = b64url.replace(/-/g, '+').replace(/_/g, '/');
+  const padLen = (4 - (padded.length % 4)) % 4;
+  return cryptoEngine.base64ToBytes(padded + '='.repeat(padLen));
+}
 
-async function deriveSendKeyFromPassword(
-  password: string,
-  salt: Uint8Array<ArrayBuffer>
+async function deriveSendCryptoKey(
+  rawKey: Uint8Array<ArrayBuffer>,
+  password?: string
 ): Promise<CryptoKey> {
-  const baseKey = await crypto.subtle.importKey(
-    'raw',
-    cryptoEngine.utf8Encode(password),
-    'PBKDF2',
-    false,
-    ['deriveBits']
-  );
-  const bits = await crypto.subtle.deriveBits(
-    { name: 'PBKDF2', salt, iterations: PBKDF2_ITERATIONS, hash: PBKDF2_HASH },
-    baseKey,
-    256
-  );
-  return crypto.subtle.importKey(
-    'raw',
-    bits,
-    { name: 'AES-GCM' },
-    false,
-    ['encrypt', 'decrypt']
-  );
-}
+  if (!password) {
+    return crypto.subtle.importKey('raw', rawKey, { name: 'AES-GCM' }, false, [
+      'encrypt',
+      'decrypt'
+    ]);
+  }
 
-export async function createSend({
-  userId,
-  name,
-  text,
-  expiresInMs,
-  maxViews,
-  password
-}: CreateSendOptions): Promise<CreatedSend> {
-  if (expiresInMs < 60_000) throw new Error('Send must live at least 1 minute');
-  if (maxViews < 1 || maxViews > 100) throw new Error('maxViews must be 1..100');
-
-  let encryptionKey: CryptoKey;
-  let fragmentValue: string;
-
-  if (password) {
-    const salt = cryptoEngine.randomBytes(16);
-    encryptionKey = await deriveSendKeyFromPassword(password, salt);
-    fragmentValue = cryptoEngine.bytesToBase64(salt);
-  } else {
-    const raw = cryptoEngine.randomBytes(32);
-    encryptionKey = await crypto.subtle.importKey(
-      'raw',
-      raw,
-      { name: 'AES-GCM' },
+  const pwBytes = cryptoEngine.utf8Encode(password);
+  try {
+    const baseKey = await crypto.subtle.importKey('raw', pwBytes, 'PBKDF2', false, [
+      'deriveKey'
+    ]);
+    return await crypto.subtle.deriveKey(
+      {
+        name: 'PBKDF2',
+        salt: rawKey,
+        iterations: 150_000,
+        hash: 'SHA-256'
+      },
+      baseKey,
+      { name: 'AES-GCM', length: 256 },
       false,
       ['encrypt', 'decrypt']
     );
-    fragmentValue = cryptoEngine.bytesToBase64(raw);
+  } finally {
+    cryptoEngine.zeroize(pwBytes);
   }
-
-  const payload: SendPayload = { name, text };
-  const encrypted = await cryptoEngine.encryptJson(encryptionKey, payload);
-  const id = crypto.randomUUID();
-  const nowMs = Date.now();
-
-  const record: SendRecord = {
-    id,
-    ciphertext: encrypted.ciphertext,
-    iv: encrypted.iv,
-    hasPassword: Boolean(password),
-    expiresAt: nowMs + expiresInMs,
-    maxViews,
-    views: 0,
-    createdAt: nowMs,
-    creatorUid: userId
-  };
-
-  await setDoc(doc(db, 'sends', id), record);
-
-  const origin = typeof window !== 'undefined' ? window.location.origin : '';
-  return {
-    sendId: id,
-    url: `${origin}/send/${id}#key=${fragmentValue}`,
-    hasPassword: Boolean(password)
-  };
 }
 
-/**
- * Consume a Send: verify budget, decrypt, increment views.
- * Returns null if the Send is expired/exhausted (rather than throwing),
- * so the UI can render a friendly empty state.
- */
+export function parseFragmentKey(): string | null {
+  if (typeof window === 'undefined') return null;
+  const hash = window.location.hash.replace(/^#/, '');
+  if (!hash) return null;
+  const params = new URLSearchParams(hash);
+  const key = params.get('key');
+  return key && key.trim().length > 0 ? key.trim() : null;
+}
+
+export async function createSend(options: CreateSendOptions): Promise<CreatedSend> {
+  const sendId = crypto.randomUUID();
+  const rawKey = cryptoEngine.randomBytes(32);
+  const fragmentKey = bytesToBase64Url(rawKey);
+  const hasPassword = Boolean(options.password && options.password.length > 0);
+
+  let sendKey: CryptoKey;
+  try {
+    sendKey = await deriveSendCryptoKey(rawKey, options.password);
+  } finally {
+    cryptoEngine.zeroize(rawKey);
+  }
+
+  const encrypted = await cryptoEngine.encryptJson<SendPayload>(sendKey, {
+    name: options.name,
+    text: options.text
+  });
+
+  const nowMs = Date.now();
+  const record: SendRecord = {
+    id: sendId,
+    ciphertext: encrypted.ciphertext,
+    iv: encrypted.iv,
+    hasPassword,
+    expiresAt: nowMs + options.expiresInMs,
+    maxViews: Math.max(1, Math.min(100, options.maxViews)),
+    views: 0,
+    createdAt: nowMs,
+    creatorUid: options.userId
+  };
+
+  await setDoc(doc(db, 'sends', sendId), record);
+
+  const origin =
+    (import.meta.env.VITE_APP_URL ?? '').replace(/\/+$/, '') || window.location.origin;
+  const url = `${origin}/send/${encodeURIComponent(sendId)}#key=${fragmentKey}`;
+
+  return { sendId, url };
+}
+
 export async function consumeSend(
   sendId: string,
   password?: string
 ): Promise<SendPayload | null> {
-  const snap = await getDoc(doc(db, 'sends', sendId));
+  const fragmentKey = parseFragmentKey();
+  if (!fragmentKey) return null;
+
+  const ref = doc(db, 'sends', sendId);
+  const snap = await getDoc(ref);
   if (!snap.exists()) return null;
 
-  const record = snap.data() as SendRecord;
-  if (record.expiresAt <= Date.now()) return null;
-  if (record.views >= record.maxViews) return null;
-
-  const fragment = parseFragmentKey();
-  if (!fragment) return null;
-
-  let key: CryptoKey;
-  if (record.hasPassword) {
-    if (!password) throw new Error('Password required');
-    const salt = cryptoEngine.base64ToBytes(fragment);
-    key = await deriveSendKeyFromPassword(password, salt);
-  } else {
-    const raw = cryptoEngine.base64ToBytes(fragment);
-    key = await crypto.subtle.importKey(
-      'raw',
-      raw,
-      { name: 'AES-GCM' },
-      false,
-      ['decrypt']
-    );
+  const data = snap.data() as SendRecord;
+  if (data.expiresAt <= Date.now() || data.views >= data.maxViews) {
+    return null;
   }
 
-  const payload = await cryptoEngine.decryptJson<SendPayload>(key, {
-    ciphertext: record.ciphertext,
-    iv: record.iv
+  if (data.hasPassword && !password) {
+    throw new Error('Password required');
+  }
+
+  const rawKey = base64UrlToBytes(fragmentKey);
+  let sendKey: CryptoKey;
+  try {
+    sendKey = await deriveSendCryptoKey(rawKey, data.hasPassword ? password : undefined);
+  } finally {
+    cryptoEngine.zeroize(rawKey);
+  }
+
+  // Decrypt before incrementing view count so a wrong password does not consume a view
+  const payload = await cryptoEngine.decryptJson<SendPayload>(sendKey, {
+    ciphertext: data.ciphertext,
+    iv: data.iv
   });
 
-  // Best-effort atomic view increment; failure due to a race is acceptable.
-  try {
-    await updateDoc(doc(db, 'sends', sendId), { views: increment(1) });
-  } catch {
-    /* another client consumed the last view first */
-  }
-
+  await updateDoc(ref, { views: increment(1) });
   return payload;
 }
 
-/** Parse `#key=…` out of the current URL hash, if present. */
-export function parseFragmentKey(hash?: string): string | null {
-  const h = hash ?? (typeof window !== 'undefined' ? window.location.hash : '');
-  if (!h) return null;
-  const stripped = h.startsWith('#') ? h.slice(1) : h;
-  const params = new URLSearchParams(stripped);
-  return params.get('key');
+export async function listUserSends(userId: string): Promise<SendRecord[]> {
+  const q = query(collection(db, 'sends'), where('creatorUid', '==', userId));
+  const snap = await getDocs(q);
+  return snap.docs
+    .map((d) => d.data() as SendRecord)
+    .sort((a, b) => b.createdAt - a.createdAt);
 }
 
-/** Delete the caller's own Send. */
 export async function deleteSend(sendId: string): Promise<void> {
   await deleteDoc(doc(db, 'sends', sendId));
-}
-
-/* ================================================================== *
- *  Type guard helper used by the UI
- * ================================================================== */
-
-export function isLoginItem(item: DecryptedVaultItem): item is DecryptedVaultItem & { payload: LoginItemPayload } {
-  return item.payload.type === 'login';
-}
-
-export function isCardItem(item: DecryptedVaultItem): item is DecryptedVaultItem & { payload: CardItemPayload } {
-  return item.payload.type === 'card';
-}
-
-export function isIdentityItem(item: DecryptedVaultItem): item is DecryptedVaultItem & { payload: IdentityItemPayload } {
-  return item.payload.type === 'identity';
-}
-
-export function isNoteItem(item: DecryptedVaultItem): item is DecryptedVaultItem & { payload: NoteItemPayload } {
-  return item.payload.type === 'note';
-}
-
-export function isSshKeyItem(item: DecryptedVaultItem): item is DecryptedVaultItem & { payload: SshKeyItemPayload } {
-  return item.payload.type === 'sshKey';
-}
-
-/** Read-only accessor for a single item's type without exposing payloads. */
-export function itemTypeOf(item: DecryptedVaultItem): ItemType {
-  return item.type;
-}
-
-export async function createLoginFromExtension(
-  userId: string,
-  vaultKey: CryptoKey,
-  input: {
-    name: string;
-    url: string;
-    username: string;
-    password: string;
-    recoveryCodes?: string[];
-  }
-): Promise<string> {
-  const id = crypto.randomUUID();
-  const now = Date.now();
-  const cleanUrl = input.url.trim();
-  const cleanCodes = (input.recoveryCodes ?? [])
-    .map((c) => c.trim())
-    .filter(Boolean);
-
-  const payload: VaultItemPayload = {
-    type: 'login',
-    name: input.name.trim() || cleanUrl || 'Untitled Login',
-    notes: '',
-    customFields: [],
-    reprompt: 0,
-    login: {
-      username: input.username.trim(),
-      password: input.password,
-      uris: cleanUrl ? [{ uri: cleanUrl, match: 'domain' }] : [],
-      totp: '',
-      recoveryCodes: cleanCodes,
-      passwordRevisionDate: now
-    }
-  };
-
-  const encrypted = await cryptoEngine.encryptItem(vaultKey, payload);
-
-  await setDoc(doc(db, 'users', userId, 'items', id), {
-    id,
-    type: 'login',
-    folderId: null,
-    favorite: false,
-    ciphertext: encrypted.ciphertext,
-    iv: encrypted.iv,
-    createdAt: now,
-    updatedAt: now,
-    deletedAt: null
-  });
-
-  return id;
 }

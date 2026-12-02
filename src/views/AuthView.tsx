@@ -13,6 +13,7 @@ export function AuthView() {
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [firstTimeActivation, setFirstTimeActivation] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -31,7 +32,7 @@ export function AuthView() {
 
     setLoading(true);
     try {
-      const session = await signIn(email, password);
+      const session = await signIn(email, password, firstTimeActivation);
       setSession({
         user: session.user,
         masterKey: session.masterKey,
@@ -59,8 +60,8 @@ export function AuthView() {
           aria-hidden
         />
 
-        <div className="relative flex items-center gap-3">
-          <Logo size="lg" />
+        <div className="relative flex items-center gap-3.5">
+          <Logo size="lg" animated />
           <span className="text-2xl font-bold tracking-tight text-ink">Locxy</span>
         </div>
 
@@ -90,14 +91,12 @@ export function AuthView() {
 
       {/* Right Sign-In Column */}
       <main className="flex min-h-dvh flex-col justify-between px-6 pt-safe pb-safe sm:px-10">
-        {/* Top spacer for vertical balance */}
         <div className="h-4 shrink-0" aria-hidden />
 
-        {/* Centered Form Card */}
         <div className="mx-auto my-auto w-full max-w-md py-8 animate-rise">
           <div className="mb-8 flex flex-col items-center text-center lg:hidden">
-            <Logo size="lg" />
-            <span className="mt-3 text-xl font-bold tracking-tight text-ink">Locxy</span>
+            <Logo size="lg" animated />
+            <span className="mt-3.5 text-xl font-bold tracking-tight text-ink">Locxy</span>
           </div>
 
           <div className="text-center lg:text-left">
@@ -130,6 +129,21 @@ export function AuthView() {
               required
             />
 
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-line bg-surface/70 px-3 py-2.5 text-xs text-muted transition hover:border-brand/40">
+              <input
+                type="checkbox"
+                checked={firstTimeActivation}
+                onChange={(e) => setFirstTimeActivation(e.target.checked)}
+                className="mt-0.5 h-3.5 w-3.5 accent-brand"
+              />
+              <span>
+                <strong className="font-medium text-ink">First-time account activation</strong>
+                <span className="block text-[11px] text-muted">
+                  Only enable on your very first login with an admin-provisioned password (min 12 chars).
+                </span>
+              </span>
+            </label>
+
             {error && (
               <div className="flex items-start gap-2 rounded-lg border border-danger/30 bg-danger/10 px-3 py-2.5 text-sm text-danger animate-pop">
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
@@ -138,7 +152,7 @@ export function AuthView() {
             )}
 
             <Button type="submit" variant="primary" size="lg" fullWidth loading={loading}>
-              Sign in
+              {firstTimeActivation ? 'Activate & sign in' : 'Sign in'}
             </Button>
           </form>
 
@@ -147,7 +161,6 @@ export function AuthView() {
           </p>
         </div>
 
-        {/* Bottom-Aligned Footer */}
         <Footer variant="minimal" />
       </main>
     </div>
