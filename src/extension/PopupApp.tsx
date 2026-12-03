@@ -250,7 +250,7 @@ export function PopupApp() {
     });
   }, []);
 
-  // 2. Restore Firebase auth + RAM session key
+  // 2. Restore Firebase auth + session key
   useEffect(() => {
     const unsub = observeAuthState(async (user) => {
       if (!user) {
@@ -277,7 +277,7 @@ export function PopupApp() {
     return unsub;
   }, [touchAutoLock]);
 
-  // 3. Live Firestore subscription when unlocked
+  // 3. Live vault subscription when unlocked
   useEffect(() => {
     if (!userId || !vaultKey) {
       setItems([]);
@@ -325,7 +325,7 @@ export function PopupApp() {
         setItems(decrypted);
       },
       () => {
-        flashBanner('err', 'Could not sync vault with Firestore.');
+        flashBanner('err', 'Could not sync vault. Check your connection.');
       }
     );
 
@@ -533,7 +533,7 @@ export function PopupApp() {
         <img
           src={logoSrc}
           alt="Locxy"
-          className="h-11 w-11 animate-pulse rounded-2xl object-cover"
+          className="h-11 w-11 animate-pulse rounded-2xl object-contain"
         />
         <span className="text-xs font-medium tracking-wide">Unlocking workspace...</span>
       </div>
@@ -554,11 +554,11 @@ export function PopupApp() {
             <img
               src={logoSrc}
               alt="Locxy"
-              className="h-7 w-7 rounded-lg object-cover ring-1 ring-brand/40"
+              className="h-7 w-7 rounded-lg object-contain ring-1 ring-brand/40"
             />
             {vaultKey && (
               <span
-                title="Vault unlocked in RAM"
+                title="Vault unlocked"
                 className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-surface bg-success"
               />
             )}
@@ -673,7 +673,7 @@ export function PopupApp() {
               <p className="mt-1 text-xs text-muted">
                 {userId
                   ? `Signed in as ${userEmail}`
-                  : 'Derived locally with Argon2id · Stored in RAM only'}
+                  : 'End-to-end encrypted · Client-side zero-knowledge'}
               </p>
             </div>
 
@@ -721,7 +721,7 @@ export function PopupApp() {
                 disabled={authLoading}
                 className="h-9.5 w-full rounded-xl bg-brand text-xs font-semibold text-brand-ink shadow-glow transition-all duration-150 hover:brightness-110 active:scale-[0.98] disabled:opacity-50"
               >
-                {authLoading ? 'Deriving Argon2id keys...' : 'Unlock Vault'}
+                {authLoading ? 'Deriving keys...' : 'Unlock Vault'}
               </button>
             </form>
 
@@ -768,7 +768,6 @@ export function PopupApp() {
       ) : (
         /* UNLOCKED COMPANION WORKSPACE */
         <>
-          {/* Animated Segmented Pill Navigation Bar */}
           <div className="relative z-10 shrink-0 border-b border-line/70 bg-surface/65 px-3 py-2 backdrop-blur-sm">
             <nav className="relative grid grid-cols-3 rounded-xl border border-line/80 bg-elevated/90 p-1">
               <span
@@ -828,7 +827,7 @@ export function PopupApp() {
                           </strong>
                         </>
                       ) : (
-                        'System tab'
+                        'Browser tab'
                       )}
                     </span>
                   </div>
@@ -957,7 +956,7 @@ export function PopupApp() {
 
                 <div>
                   <label className="mb-1 block text-[11px] font-medium text-muted">
-                    Website URL (Auto-detected)
+                    Website URL
                   </label>
                   <input
                     type="text"
@@ -1067,7 +1066,7 @@ export function PopupApp() {
                   <div className="mb-2 flex items-center justify-between">
                     <span className="inline-flex items-center gap-1 rounded-md bg-success/15 px-2 py-0.5 text-[10px] font-semibold text-success">
                       <ShieldCheck className="h-3 w-3" />
-                      {genLength >= 16 ? 'Strong · CSPRNG' : 'Good · CSPRNG'}
+                      {genLength >= 16 ? 'Strong' : 'Good'}
                     </span>
                     <span className="font-mono text-[10px] text-muted">
                       {genLength} chars

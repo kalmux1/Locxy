@@ -145,7 +145,7 @@ export function DetailPane() {
             <ShieldCheck className="h-3.5 w-3.5 text-success" aria-hidden />
             <span>
               <strong className="font-semibold text-ink">{activeCount}</strong>{' '}
-              {activeCount === 1 ? 'item' : 'items'} encrypted in RAM
+              {activeCount === 1 ? 'item' : 'items'} secured in your vault
             </span>
           </div>
 
@@ -223,7 +223,7 @@ export function DetailPane() {
   const handleDeleteForever = async () => {
     const confirmed = await confirmAction({
       title: 'Delete permanently?',
-      message: `"${item.payload.name || 'This item'}" will be wiped from Firestore forever. This action cannot be undone.`,
+      message: `"${item.payload.name || 'This item'}" will be permanently deleted. This action cannot be undone.`,
       confirmLabel: 'Delete forever',
       variant: 'danger'
     });
@@ -234,7 +234,7 @@ export function DetailPane() {
       setSelectedId(null);
       toast.success('Permanently deleted');
     } catch {
-      toast.error('Could not delete item', 'Firestore rejected the request or you are offline.');
+      toast.error('Could not delete item', 'Please check your connection and try again.');
     }
   };
 

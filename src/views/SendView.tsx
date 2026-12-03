@@ -105,7 +105,7 @@ export function SendView() {
             <h1 className="text-xl font-semibold text-ink md:text-2xl">Encrypted Send</h1>
           </div>
           <p className="mt-1 text-sm text-muted">
-            End-to-end encrypted ephemeral sharing. The decryption key stays strictly inside the URL <code className="font-mono text-xs text-ink">#key=</code> fragment and is never sent to Firebase.
+            End-to-end encrypted ephemeral sharing. The decryption key stays strictly inside the URL <code className="font-mono text-xs text-ink">#key=</code> fragment and is never sent to our servers.
           </p>
         </header>
 

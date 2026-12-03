@@ -104,7 +104,7 @@ export function AuthView() {
               Welcome back
             </h2>
             <p className="mt-2 text-sm text-muted">
-              Sign in with your provisioned email and master password.
+              Sign in with your email and master password.
             </p>
           </div>
 
@@ -137,9 +137,9 @@ export function AuthView() {
                 className="mt-0.5 h-3.5 w-3.5 accent-brand"
               />
               <span>
-                <strong className="font-medium text-ink">First-time account activation</strong>
+                <strong className="font-medium text-ink">First-time setup</strong>
                 <span className="block text-[11px] text-muted">
-                  Only enable on your very first login with an admin-provisioned password (min 12 chars).
+                  Enable only on your first sign-in with an initial setup password.
                 </span>
               </span>
             </label>
@@ -155,10 +155,6 @@ export function AuthView() {
               {firstTimeActivation ? 'Activate & sign in' : 'Sign in'}
             </Button>
           </form>
-
-          <p className="mt-5 text-center text-xs text-muted">
-            Private access only — accounts are provisioned via Firebase Console.
-          </p>
         </div>
 
         <Footer variant="minimal" />

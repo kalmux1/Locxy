@@ -87,7 +87,7 @@ export function GeneratorView() {
             <h1 className="text-xl font-semibold text-ink md:text-2xl">Generator</h1>
           </div>
           <p className="mt-1 text-sm text-muted">
-            Cryptographically random secrets generated locally via OS CSPRNG.
+            Cryptographically random secrets generated locally on your device.
           </p>
         </header>
 
@@ -317,12 +317,12 @@ export function GeneratorView() {
           )}
         </section>
 
-        {/* Session history (RAM only) */}
+        {/* Session history */}
         {history.length > 1 && (
           <section className="rounded-2xl border border-line bg-surface p-4 md:p-5">
             <div className="mb-3 flex items-center justify-between">
               <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">
-                Session history (RAM only)
+                Session history
               </h2>
               <button
                 type="button"
