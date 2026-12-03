@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo } from 'react';
 
 import { useVaultStore } from '@/store/useVaultStore';
 import { useNavigationStore, type AppView } from '@/store/useNavigationStore';
@@ -27,10 +27,10 @@ function SplashView() {
     <div className="grid min-h-dvh place-items-center bg-canvas bg-vault-grid px-6">
       <div className="flex flex-col items-center text-center">
         <Logo size="xl" animated />
-        <h1 className="mt-6 text-xl font-bold tracking-tight text-ink animate-rise">
+        <h1 className="mt-6 text-xl font-bold tracking-tight text-ink">
           Locxy
         </h1>
-        <p className="mt-1.5 text-xs font-medium tracking-wide text-muted animate-fade-in">
+        <p className="mt-1.5 text-xs font-medium tracking-wide text-muted">
           Zero-Knowledge Vault
         </p>
       </div>
@@ -56,12 +56,6 @@ export default function App() {
   useInitialRoute();
 
   const status = useVaultStore((s) => s.status);
-  const [minSplashElapsed, setMinSplashElapsed] = useState(false);
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => setMinSplashElapsed(true), 750);
-    return () => window.clearTimeout(timer);
-  }, []);
 
   const sendId = useMemo(() => {
     const match = window.location.pathname.match(/^\/send\/([^/]+)$/);
@@ -77,7 +71,7 @@ export default function App() {
     );
   }
 
-  if (status === 'initialising' || !minSplashElapsed) return <SplashView />;
+  if (status === 'initialising') return <SplashView />;
   if (status === 'signed-out') return <AuthView />;
   if (status === 'locked') return <LockView />;
   return <AppShell />;
