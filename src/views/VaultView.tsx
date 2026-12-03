@@ -10,7 +10,7 @@ export function VaultView() {
     <div className="flex h-full">
       <div
         className={cn(
-          'w-full shrink-0 flex-col border-r border-line bg-canvas bg-vault-grid md:flex md:w-80 lg:w-96',
+          'w-full shrink-0 flex-col border-r border-line bg-canvas md:flex md:w-80 lg:w-96',
           selectedId ? 'hidden md:flex' : 'flex'
         )}
       >
