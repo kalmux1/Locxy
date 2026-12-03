@@ -11,7 +11,7 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       injectRegister: 'auto',
-      includeAssets: ['icons/locxy-logo.png', 'robots.txt'],
+      includeAssets: ['icons/locxy-logo.png', 'icons/locxy-pwa-512.png', 'robots.txt'],
       manifest: {
         id: '/',
         name: 'Locxy',
@@ -29,7 +29,7 @@ export default defineConfig({
         categories: ['productivity', 'utilities', 'security'],
         icons: [
           {
-            src: '/icons/locxy-logo.png',
+            src: '/icons/locxy-pwa-512.png',
             sizes: '512x512',
             type: 'image/png',
             purpose: 'any'
